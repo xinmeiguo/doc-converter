@@ -30,7 +30,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-__version__ = "0.6.0"
+__version__ = "1.0.0"  # 与安装器注册表 / .rc 的 FILEVERSION 保持一致
 
 # 加过的目录：add_dll_directory 返回句柄，重复调用会一直累积，故只做一次。
 _DLL_DIRS_ADDED = False
