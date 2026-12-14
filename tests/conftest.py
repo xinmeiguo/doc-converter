@@ -26,6 +26,38 @@ def pytest_configure(config: pytest.Config) -> None:
     config._docconv_deviations = []  # type: ignore[attr-defined]
 
 
+def _com_engine_available() -> bool:
+    """本机是否注册了 Word / WPS 的 COM 类。
+
+    只查注册表，不启动任何进程 —— e2e 用例在 CI（无 Office）上必须跳过，
+    否则会以 `Class not registered` 直接失败，把构建卡红。
+    """
+    import winreg
+
+    if os.environ.get("DOCCONV_FORCE_NO_ENGINE") == "1":  # 验证 CI 行为用
+        return False
+    for progid in ("Word.Application", "KWps.Application"):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, progid + r"\CLSID"):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+E2E_AVAILABLE = _com_engine_available()
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """`e2e` 用例依赖本机 Office；没引擎时整体跳过（pytest.ini 承诺的自动 skip 在此兑现）。"""
+    if E2E_AVAILABLE:
+        return
+    skip = pytest.mark.skip(reason="本机未注册 Word/WPS COM（无 Office，e2e 用例跳过）")
+    for item in items:
+        if "e2e" in item.keywords:
+            item.add_marker(skip)
+
+
 @pytest.fixture
 def deviations(request: pytest.FixtureRequest) -> list[list[str]]:
     """当前会话的偏差行：`[用例, 指标, 期望, 实际]`。"""

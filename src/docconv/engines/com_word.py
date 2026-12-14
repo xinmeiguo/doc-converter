@@ -136,7 +136,9 @@ def _instantiate(target: str):
     换来的是「绝不碰用户自己开着的 Word」这一条从"靠 PID 差集兜底"变成"根本不共享"。
     """
     if not target.startswith("{"):
-        target = pythoncom.CLSIDFromProgID(target)
+        # ProgID -> CLSID：pywin32 312 的 pythoncom 已无 CLSIDFromProgID
+        # （实测 AttributeError），pywintypes.IID 仍接受 ProgID 并返回 GUID 字符串。
+        target = str(pywintypes.IID(target))
     ole = pythoncom.CoCreateInstance(
         pywintypes.IID(target), None, pythoncom.CLSCTX_LOCAL_SERVER, pythoncom.IID_IDispatch
     )
