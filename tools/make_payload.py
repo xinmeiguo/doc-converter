@@ -9,6 +9,7 @@ from pathlib import Path
 
 src = Path(sys.argv[1]).resolve()
 dst = Path(sys.argv[2]).resolve()
+dst.parent.mkdir(parents=True, exist_ok=True)  # tools/inno 被 .gitignore 排除，克隆后不存在
 files = sorted(p for p in src.rglob("*") if p.is_file())
 print(f"packing {len(files)} files from {src}")
 with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
