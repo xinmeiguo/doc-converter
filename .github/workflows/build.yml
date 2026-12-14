@@ -1,0 +1,109 @@
+name: build
+
+# 二进制产物不进仓库，全部在 GitHub 上生成。
+# 推 tag（v*）时构建并发布 Release；也可在 Actions 页手动触发只出 artifact。
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
+
+jobs:
+  test:
+    name: 单元测试
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: pytest
+        run: pytest -q --basetemp="${{ runner.temp }}/pytest-tmp"
+
+  package:
+    name: 构建 exe
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # 本机无 VS，故用 GNU 工具链 + windres；CI 上有完整 MSVC SDK，
+      # 直接用 rc.exe 编资源、rustc msvc 链静态 CRT（产物同样不依赖 VC 运行时）。
+      - name: 启用 MSVC 环境
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: 编译启动器（docconv.exe）
+        run: |
+          rc /nologo /fo tools/launcher.res tools/docconv_launcher.rc
+          rustc -O -C target-feature=+crt-static `
+                -C link-arg=tools/launcher.res `
+                tools/docconv_launcher.rs -o docconv.exe
+          $sz = (Get-Item docconv.exe).Length
+          Write-Host "docconv.exe = $sz bytes"
+
+      - name: 打包绿色目录
+        run: python tools/build_dist.py
+        # 该脚本会自建 runtime/lib/src（下载官方 embeddable + pip --target）。
+
+      - name: 放入带图标的启动器
+        run: |
+          Copy-Item docconv.exe dist/docconv/docconv.exe -Force
+          Get-ChildItem dist/docconv | Select-Object Name, Length
+
+      - name: 打包 payload
+        run: python tools/make_payload.py dist/docconv tools/inno/payload.zip
+
+      - name: 编译安装器（docconv-setup.exe）
+        run: |
+          rc /nologo /fo tools/setup.res tools/docconv_setup.rc
+          rustc -O -C target-feature=+crt-static `
+                -C link-arg=tools/setup.res `
+                tools/docconv_setup.rs -o tools/docconv_setup_raw.exe
+          python tools/build_installer.py tools/docconv_setup_raw.exe tools/inno/payload.zip dist/docconv-setup.exe
+          python tools/build_installer.py --verify dist/docconv-setup.exe
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: docconv-windows
+          path: |
+            docconv.exe
+            dist/docconv-setup.exe
+          retention-days: 30
+
+      - name: 发布 Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ github.ref_name }}" `
+            docconv.exe dist/docconv-setup.exe `
+            --title "${{ github.ref_name }}" `
+            --notes "Windows 免安装版 docconv.exe 与安装包 docconv-setup.exe。"

@@ -4,6 +4,15 @@
 
 设计目标是**格式保真**，不是速度。所有转换在本机完成，不上传任何文件。
 
+> **下载**：仓库不存二进制产物，`docconv.exe`（免安装）与 `docconv-setup.exe`（安装包）
+> 由 GitHub Actions 在 `windows-latest` 上编译，产物见
+> [Releases](https://github.com/xinmeiguo/doc-converter/releases) 或 Actions 的 artifact。
+
+> **关于测试样本**：`tests/golden` 里 5 个 case 使用的是真实客户 GMP 文档，
+> 原件与产物不随仓库分发（`.gitignore` 排除），仓库只保留 `expected.json` 与
+> `notes.md`（记录基准是怎么定的）。克隆后这些用例自动 skip，其余测试照常跑；
+> 本地把原件放回对应目录即可恢复完整回归。
+
 ---
 
 ## 快速开始
