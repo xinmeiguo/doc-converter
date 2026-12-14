@@ -80,12 +80,16 @@ fn main() {
         std::process::exit(2);
     }
 
-    let status = Command::new(&python)
-        .arg("-m")
-        .arg(module)
-        .args(&args)
-        .current_dir(&dir)
-        .status();
+    // GUI 无路径参数，切到安装目录；CLI 必须保留调用者 cwd ——
+    // 否则 `docconv.exe to-pdf a.docx` 的相对路径会按安装目录解析成 not_found
+    // （实测：安装后从项目目录传相对路径直接 SKIP）。
+    // 包导入不受影响：runtime/python313._pth 里的相对项以该文件所在目录为基准，与 cwd 无关。
+    let mut cmd = Command::new(&python);
+    cmd.arg("-m").arg(module).args(&args);
+    if args.is_empty() {
+        cmd.current_dir(&dir);
+    }
+    let status = cmd.status();
 
     match status {
         Ok(st) => std::process::exit(st.code().unwrap_or(0)),
