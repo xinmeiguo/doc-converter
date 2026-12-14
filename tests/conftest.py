@@ -21,6 +21,17 @@ if str(SRC) not in sys.path:
 # 允许指向另一套样本（M3 出口实验：复制一份样本、改坏其中一例，验证回归会红）
 GOLDEN = Path(os.environ.get("DOCCONV_GOLDEN", Path(__file__).resolve().parent / "golden"))
 
+# 合成样本（samples/make_sample.py 生成，随仓库分发）。
+# 需要「任意一份能用的 docx/pdf」的测试一律用它 —— 客户原件不入库。
+SAMPLES = ROOT / "samples"
+
+
+def require_sample(path: Path) -> Path:
+    """样本缺失时跳过：客户原件不随仓库分发，缺件不该让构建变红。"""
+    if not path.is_file():
+        pytest.skip(f"样本未随仓库分发：{path.relative_to(ROOT)}")
+    return path
+
 
 def pytest_configure(config: pytest.Config) -> None:
     config._docconv_deviations = []  # type: ignore[attr-defined]

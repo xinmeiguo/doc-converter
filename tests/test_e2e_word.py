@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from conftest import GOLDEN
+from conftest import GOLDEN, require_sample
 from docconv.config import Config
 from docconv.models import Job, JobKind, Status
 from docconv.pipeline import run_to_pdf
@@ -26,6 +26,7 @@ CASES = ("case_001_notice_form", "case_003_toc_merged")
 @pytest.mark.parametrize("case_name", CASES)
 def test_real_export_matches_golden(case_name: str, tmp_path) -> None:
     case = GOLDEN / case_name
+    require_sample(case / "src.docx")
     exp = json.loads((case / "expected.json").read_text(encoding="utf-8"))
 
     job = Job(

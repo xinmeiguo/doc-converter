@@ -15,10 +15,11 @@ from pathlib import Path
 
 import fitz
 
-from conftest import GOLDEN
+from conftest import SAMPLES
 from docconv import cli
 
-PDF_SEED = GOLDEN / "case_004_notice_pdf" / "src.pdf"
+# 合成样本：客户 PDF 不入库，这里只需要「一份能用的 PDF」
+PDF_SEED = SAMPLES / "sample_basic.pdf"
 
 
 def _encrypted(dst: Path) -> None:
@@ -50,7 +51,6 @@ def _build_mixed(root: Path) -> list[Path]:
     _scanned(root / "scan.pdf")
     (root / "empty.docx").write_bytes(b"")
     (root / "legacy.doc").write_bytes(bytes.fromhex("d0cf11e0a1b11ae1") + b"\x00" * 64)
-    shutil.copyfile(GOLDEN / "case_001_notice_form" / "src.docx", root / "broken.docx")
     (root / "broken.docx").write_bytes(b"not a zip at all")  # 坏包：open 阶段必失败
     return sorted(p for p in root.iterdir() if p.is_file())
 
@@ -91,7 +91,7 @@ def test_all_failed_returns_two(tmp_path: Path) -> None:
     """一个都转不成 → 2，而不是「部分失败」的 1。"""
     src = tmp_path / "in"
     src.mkdir()
-    shutil.copyfile(GOLDEN / "case_001_notice_form" / "src.docx", src / "x.docx")
+    shutil.copyfile(SAMPLES / "sample_basic.docx", src / "x.docx")
     (src / "x.docx").write_bytes(b"broken")
 
     code = cli.main(["to-pdf", str(src), "-o", str(tmp_path / "out"), "--no-qc"])

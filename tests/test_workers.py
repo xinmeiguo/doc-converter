@@ -15,13 +15,13 @@ from pathlib import Path
 
 import pytest
 
-from conftest import GOLDEN
+from conftest import SAMPLES
 from docconv import cli, pool
 from docconv.config import Config
 from docconv.models import Job, JobKind, Status
 from docconv.util import procs
 
-PDF_SEED = GOLDEN / "case_004_notice_pdf" / "src.pdf"
+PDF_SEED = SAMPLES / "sample_basic.pdf"
 
 
 def _pdfs(root: Path, n: int) -> list[Path]:

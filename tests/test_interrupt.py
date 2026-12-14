@@ -28,6 +28,10 @@ pytestmark = pytest.mark.e2e
 
 SRC_DOCX = GOLDEN / "case_001_notice_form" / "src.docx"
 
+# 客户原件不随仓库分发：缺件时整模块跳过，而不是报 FileNotFoundError
+if not SRC_DOCX.is_file():
+    pytest.skip(f"样本未随仓库分发：{SRC_DOCX}", allow_module_level=True)
+
 
 def _spawn_cli(args: list[str]) -> subprocess.Popen:
     env = dict(os.environ)

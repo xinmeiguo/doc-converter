@@ -24,6 +24,10 @@ pytestmark = pytest.mark.e2e
 
 SRC = GOLDEN / "case_001_notice_form" / "src.docx"
 
+# 客户原件不随仓库分发：缺件时整模块跳过，而不是报 FileNotFoundError
+if not SRC.is_file():
+    pytest.skip(f"样本未随仓库分发：{SRC}", allow_module_level=True)
+
 
 def _wait_gone(pids: set[int], timeout: float = 10.0) -> set[int]:
     """TerminateProcess 返回到进程从 EnumProcesses 消失之间有一个短暂的收尾窗口，
