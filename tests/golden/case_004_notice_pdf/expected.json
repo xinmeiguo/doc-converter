@@ -1,0 +1,14 @@
+{
+  "kind": "pdf2docx",
+  "src": "src.pdf",
+  "product": "out.docx",
+  "pages": 1,
+  "pdf_tables": [[13, 6]],
+  "pdf_text_chars": 415,
+  "text_ratio_min": 0.95,
+  "lost_chars_max": 0,
+  "table_shape_gate": true,
+  "table_count_ratio_min": 1.0,
+  "big_tables_min": 1,
+  "notes": "告知书单页 PDF（WPS 导出）→ pdf2docx 重建；1 张 13×6 表，形状逐格一致，字符零丢失"
+}

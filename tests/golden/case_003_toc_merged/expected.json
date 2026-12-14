@@ -1,0 +1,14 @@
+{
+  "kind": "docx2pdf",
+  "src": "src.docx",
+  "product": "out.pdf",
+  "pages": 2,
+  "src_tables": [[5, 4], [5, 4], [5, 4]],
+  "src_text_chars": 1491,
+  "text_ratio_min": 0.999,
+  "lost_chars_max": 0,
+  "table_shape_gate": true,
+  "table_count_src": 3,
+  "table_count_pdf": 3,
+  "notes": "合成样本：TOC 域 + 3 张 5×4 表 + 每页页眉与带页码页脚；用于验证目录与页眉页脚剥离"
+}

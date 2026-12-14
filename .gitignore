@@ -1,0 +1,54 @@
+# ── Python 运行时 ──────────────────────────────────────────────
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.cache/
+
+# ── 构建与交付产物（体积大，不进仓库）─────────────────────────
+dist/
+dist_*/
+build/
+out_*/
+*.spec
+
+# ── 安装包原料：payload.zip 152 MB 超过 GitHub 100 MB 单文件限制 ──
+tools/inno/
+tools/*.exe
+tools/*.o
+*.zip
+
+# ── 运行日志 ───────────────────────────────────────────────────
+*.log
+bat_out.txt
+
+# ── 本地验收工作区（含客户文档转换产物）───────────────────────
+m1_aut_fat/
+
+# ── 客户真实样本：本地保留，不随仓库分发 ──────────────────────
+# tests/golden 的 expected.json 与 notes.md 入库（说明基准怎么定的），
+# 原件与产物（客户 GMP 文件）只在本地。测试在样本缺失时自动 skip。
+# case_003 用的是合成样本（samples/sample_basic.docx），整目录入库。
+tests/golden/case_001_notice_form/src.docx
+tests/golden/case_001_notice_form/out.pdf
+tests/golden/case_002_fat_appendix/src.docx
+tests/golden/case_002_fat_appendix/out.pdf
+tests/golden/case_004_notice_pdf/src.pdf
+tests/golden/case_004_notice_pdf/out.docx
+tests/golden/case_005_fat_pdf/src.pdf
+tests/golden/case_005_fat_pdf/out.docx
+
+# ── 编辑器 / 本地环境 ─────────────────────────────────────────
+.workbuddy/
+.idea/
+.vscode/
+*.local.*
+*.local.sh
+
+# ── 系统 ──────────────────────────────────────────────────────
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# 推送临时工作目录
+.tmp_push/

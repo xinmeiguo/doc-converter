@@ -1,0 +1,18 @@
+{
+  "kind": "docx2pdf",
+  "src": "src.docx",
+  "product": "out.pdf",
+  "pages": 22,
+  "src_tables": [
+    [19, 14], [7, 6], [12, 7], [15, 6], [6, 2], [3, 3], [6, 2], [9, 4],
+    [6, 2], [6, 2], [6, 2], [6, 2], [6, 2], [6, 2], [6, 2], [6, 5],
+    [6, 2], [4, 3], [6, 2], [9, 3], [9, 4], [22, 3]
+  ],
+  "src_text_chars": 6830,
+  "text_ratio_min": 0.995,
+  "lost_chars_max": 0,
+  "table_shape_gate": null,
+  "table_count_src": 22,
+  "table_count_pdf": 59,
+  "notes": "FAT 附录 22 页 A4，22 张表（最大 22×3 逻辑 / 19×14 网格）；PDF 侧 pdfplumber 把跨页大表切成 59 张，个数不等故形状门禁为 null"
+}

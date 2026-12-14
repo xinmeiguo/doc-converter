@@ -1,0 +1,210 @@
+"""GUI 行为测试（T5.1–T5.5），离屏运行。
+
+**测什么不测什么**：这里只测「界面逻辑」——扫描结果、原地刷新、双击动作、异常不外抛。
+不测真实转换（那是 `test_e2e_word.py` 的事），也不测像素（材质与排版靠截图留档，
+见 `notes/m5-*`，用断言描述外观只会得到一堆脆弱且无意义的数字）。
+"""
+
+from __future__ import annotations
+
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from pathlib import Path  # noqa: E402
+
+import pytest  # noqa: E402
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from docconv.gui.model import ResultsModel  # noqa: E402
+from docconv.models import Job, JobKind, JobResult, Stage, Status  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def app() -> QApplication:
+    inst = QApplication.instance() or QApplication([])
+    yield inst
+
+
+@pytest.fixture
+def window(app, tmp_path: Path):
+    from docconv.gui.window import MainWindow
+
+    win = MainWindow()
+    win.out_edit.setText(str(tmp_path.parent / "out"))
+    win.resize(1100, 760)
+    yield win
+    win.close()
+    win.deleteLater()
+    app.processEvents()
+
+
+def _make_inputs(folder: Path, docx: int = 3, pdf: int = 2) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    for i in range(docx):
+        (folder / f"a{i}.docx").write_bytes(b"x")
+    for i in range(pdf):
+        (folder / f"p{i}.pdf").write_bytes(b"x")
+
+
+def test_scan_fills_model_and_counts(window, tmp_path: Path) -> None:
+    """T5.1：选目录后立刻知道有多少份，表格按任务铺开（不是等跑完才出现）。"""
+    _make_inputs(tmp_path / "in", docx=3, pdf=2)
+    window.set_sources([tmp_path / "in"])
+
+    assert window.model.rowCount() == 5
+    assert "DOCX 3" in window.stat_label.text() and "PDF 2" in window.stat_label.text()
+    # 两个方向都有文件，两个按钮都该亮
+    assert window.btn_docx.isEnabled() and window.btn_pdf.isEnabled()
+    # 尚未开跑：全部是 pending，没有任何结果
+    assert window.model.counts()["done"] == 0
+    assert window.model.counts()["pending"] == 5
+
+
+def test_skip_items_are_counted_not_hidden(window, tmp_path: Path) -> None:
+    """不可转换的文件要进表（带原因），不能被静默丢掉。"""
+    _make_inputs(tmp_path / "in", docx=1, pdf=1)
+    (tmp_path / "in" / "old.doc").write_bytes(b"x")
+    window.set_sources([tmp_path / "in"])
+
+    assert window.model.rowCount() == 3
+    assert "跳过 1" in window.stat_label.text()
+
+
+def test_multi_file_selection(window, tmp_path: Path) -> None:
+    """点选具体文件（多选）：不做目录扫描，只处理被点名的那些。"""
+    _make_inputs(tmp_path / "a", docx=2, pdf=0)
+    _make_inputs(tmp_path / "b", docx=1, pdf=1)
+    picked = [
+        tmp_path / "a" / "a0.docx",
+        tmp_path / "a" / "a1.docx",
+        tmp_path / "b" / "p0.pdf",
+    ]
+    window.set_sources(picked)
+
+    assert window.model.rowCount() == 3
+    assert "DOCX 2" in window.stat_label.text() and "PDF 1" in window.stat_label.text()
+    # 选的是文件时「包含子文件夹」没有意义，必须是灰的
+    assert not window.chk_recursive.isEnabled()
+
+
+def test_direction_buttons_follow_available_files(window, tmp_path: Path) -> None:
+    """只有一个方向的输入时，另一个方向的按钮应当是灰的（点了也不该发生任何事）。"""
+    _make_inputs(tmp_path / "only_pdf", docx=0, pdf=2)
+    window.set_sources([tmp_path / "only_pdf"])
+
+    assert window.btn_pdf.isEnabled()
+    assert not window.btn_docx.isEnabled()
+
+
+def test_output_equal_source_is_rejected(window, tmp_path: Path) -> None:
+    """T5.1：输出目录不能就是源目录。"""
+    _make_inputs(tmp_path / "in", docx=1, pdf=0)
+    window.out_edit.setText(str(tmp_path / "in"))
+    window.set_sources([tmp_path / "in"])
+
+    # 扫描阶段就该说清楚，而不是显示「没有可转换的文件」让人猜
+    assert "不能是源文件夹本身" in window.stat_label.text()
+    assert not window.btn_docx.isEnabled()
+
+    # _plan 已被置空，点方向键不会启动任何任务
+    window._start(JobKind.DOCX2PDF)
+    assert not window._is_running()
+
+
+def test_result_updates_row_in_place(window, tmp_path: Path) -> None:
+    """结果必须原地刷新（顺序稳定），不能追加成新行。"""
+    _make_inputs(tmp_path / "in", docx=2, pdf=0)
+    window.set_sources([tmp_path / "in"])
+    before = window.model.rowCount()
+
+    job = window.model.job_at(1)
+    assert job is not None
+    window.model.update(
+        JobResult(job=job, status=Status.OK, engine_used="word", duration_s=1.2,
+                  metrics={"pages_pdf": 1, "pages_src": 1, "pages_match": True, "text_ratio": 1.0})
+    )
+
+    assert window.model.rowCount() == before
+    idx = window.model.index(1, 0)
+    assert window.model.data(idx, Qt.ItemDataRole.UserRole) == "ok"
+    assert window.model.counts()["done"] == 1
+
+
+def test_double_click_opens_output(window, tmp_path: Path, monkeypatch) -> None:
+    """T5.3：双击成功项打开产物。"""
+    _make_inputs(tmp_path / "in", docx=1, pdf=0)
+    window.set_sources([tmp_path / "in"])
+    job = window.model.job_at(0)
+    assert job is not None
+
+    job.dst.parent.mkdir(parents=True, exist_ok=True)
+    job.dst.write_bytes(b"%PDF-1.4 stub")
+    window.model.update(JobResult(job=job, status=Status.OK))
+
+    opened: list[str] = []
+    monkeypatch.setattr(os, "startfile", lambda p, *a, **k: opened.append(p), raising=False)
+
+    window._open_row(window.model.index(0, 0))
+    assert opened == [str(job.dst)]
+
+
+def test_double_click_failed_shows_detail(window, tmp_path: Path, monkeypatch) -> None:
+    """T5.3：双击失败项显示完整错误，而不是尝试打开不存在的文件。"""
+    _make_inputs(tmp_path / "in", docx=1, pdf=0)
+    window.set_sources([tmp_path / "in"])
+    job = window.model.job_at(0)
+    assert job is not None
+
+    failed = JobResult(job=job, status=Status.FAILED, engine_used="word")
+    failed.fail(Stage.OPEN, RuntimeError("文件可能已经损坏"))
+    window.model.update(failed)
+
+    shown: list[tuple[str, str]] = []
+    monkeypatch.setattr(window, "_info", lambda t, m: shown.append((t, m)))
+    opened: list[str] = []
+    monkeypatch.setattr(os, "startfile", lambda p, *a, **k: opened.append(p), raising=False)
+
+    window._open_row(window.model.index(0, 0))
+    assert not opened
+    assert shown and "open" in shown[0][1] and "文件可能已经损坏" in shown[0][1]
+
+
+def test_batch_level_failure_stays_in_ui(window, tmp_path: Path, monkeypatch) -> None:
+    """T5.5：整批异常只落到状态行，不弹 traceback。"""
+    _make_inputs(tmp_path / "in", docx=1, pdf=0)
+    window.set_sources([tmp_path / "in"])
+
+    window._on_failed("RuntimeError: 引擎起不来")
+    assert "出错了" in window.summary_label.text()
+    assert "引擎起不来" in window.summary_label.text()
+    # 错误不能只体现在这里——引擎起不来时必须能重试，所以方向键要回到可用
+    assert window.btn_docx.isEnabled()
+
+
+def test_running_state_hides_direction_buttons(window, tmp_path: Path) -> None:
+    """运行时只留一个「停止」，两个方向键一起藏起来。"""
+    _make_inputs(tmp_path / "in", docx=1, pdf=1)
+    window.set_sources([tmp_path / "in"])
+
+    # 用 isHidden 而不是 isVisible：窗口在离屏测试里没 show()，isVisible 恒为 False
+    window._set_running(True)
+    assert window.btn_docx.isHidden() and window.btn_pdf.isHidden()
+    assert not window.btn_stop.isHidden()
+    window._set_running(False)
+    assert not window.btn_docx.isHidden() and not window.btn_pdf.isHidden()
+    assert window.btn_stop.isHidden()
+
+
+def test_model_never_loses_a_result_on_unknown_job() -> None:
+    """兜底：结果里出现计划外的任务时也不能静默丢（并行/取消路径会走到）。"""
+    model = ResultsModel()
+    job = Job(src=Path("C:/x/a.pdf").resolve(), dst=Path("C:/y/a.docx").resolve(),
+              kind=JobKind.PDF2DOCX)
+    model.update(JobResult(job=job, status=Status.OK))
+    assert model.rowCount() == 1
+    assert model.result_at(0) is not None

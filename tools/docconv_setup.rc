@@ -1,0 +1,33 @@
+// docconv 安装器资源：图标 + 版本信息
+// 编译：windres tools/docconv_setup.rc -O coff -o tools/docconv_setup_res.o
+#pragma code_page(65001)
+
+#include <winver.h>
+
+1 ICON "../assets/docconv.ico"
+
+1 VERSIONINFO
+FILEVERSION     1,0,0,0
+PRODUCTVERSION  1,0,0,0
+FILEOS          0x40004
+FILETYPE        0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "080404b0"
+    BEGIN
+      VALUE "CompanyName",      "docconv"
+      VALUE "FileDescription",  "docconv 安装程序 - 文档格式转换工具"
+      VALUE "FileVersion",      "1.0.0.0"
+      VALUE "InternalName",     "docconv-setup"
+      VALUE "OriginalFilename", "docconv-setup.exe"
+      VALUE "ProductName",      "docconv"
+      VALUE "ProductVersion",   "1.0.0.0"
+      VALUE "LegalCopyright",   "docconv"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x804, 1200
+  END
+END

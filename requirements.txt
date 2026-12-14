@@ -1,0 +1,17 @@
+# 运行期依赖（钉版本，不写 >=）。详见 design.md §8。
+# 安装： .venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# DOCX -> PDF：COM 调用 Word / WPS
+pywin32==312
+
+# PDF -> DOCX
+pdf2docx==0.5.13
+PyMuPDF==1.27.2.3
+pdfplumber==0.11.9
+python-docx==1.2.0
+
+# GUI（M5，ADR-014）。只装 Essentials：QtWidgets/QtGui/QtCore 足够，
+# 不要装完整 PySide6（会带 WebEngine/3D/Charts，体积 +250 MB，且用不到）。
+PySide6-Essentials==6.12.1
+
+# 可选：docling（另建 extra，不装进默认环境）

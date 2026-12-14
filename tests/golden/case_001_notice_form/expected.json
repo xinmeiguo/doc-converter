@@ -1,0 +1,14 @@
+{
+  "kind": "docx2pdf",
+  "src": "src.docx",
+  "product": "out.pdf",
+  "pages": 1,
+  "src_tables": [[13, 6]],
+  "src_text_chars": 415,
+  "text_ratio_min": 0.995,
+  "lost_chars_max": 0,
+  "table_shape_gate": true,
+  "table_count_src": 1,
+  "table_count_pdf": 1,
+  "notes": "特种设备安装改造维修告知书，单页 Letter，13×6 合并单元格表单；out.pdf 为用户既有 WPS 导出，用作跨引擎基准"
+}

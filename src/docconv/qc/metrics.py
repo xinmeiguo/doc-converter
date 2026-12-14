@@ -1,0 +1,229 @@
+"""质检指标（design.md §7.1 / §7.2）。
+
+两条线用两套标尺（ADR-004）：
+  - DOCX→PDF 是**渲染型**：同一 Word 引擎，可以要求页数严格相等、文本几乎逐字符相同。
+  - PDF→DOCX 是**重建型**：PDF 里没有「表格」对象，表格是几何推断出来的，
+    顺序会变、位置会偏。合格判定看 `lost_chars == 0`，不看序列相似度、不看像素。
+
+字段名与 §7.1 / §7.2 一致，报告层只读这里产出的 dict。
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+
+import fitz  # PyMuPDF
+from docx import Document
+from docx.oxml.ns import qn
+
+from ..config import Config
+from . import text as qtext
+
+log = logging.getLogger(__name__)
+
+# 大表判据：行数 ≥ 5。22 页 FAT 附录的源表普遍 8~30 行，碎片多为 1~2 行（§7.2 第 2 条）
+BIG_TABLE_ROWS = 5
+
+
+# ---------------------------------------------------------------- 文件事实
+@dataclass
+class DocxFacts:
+    text: str = ""
+    tables: list[tuple[int, int]] | None = None
+    images: int = 0
+
+    def __post_init__(self) -> None:
+        if self.tables is None:
+            self.tables = []
+
+
+def docx_facts(path: Path, *, drop_toc: bool = False) -> DocxFacts:
+    """一次打开拿齐 docx 侧事实：全文、表格形状、图片数。
+
+    反复 `Document(path)` 要重解析整个包，批量时是纯浪费。
+    """
+    doc = Document(str(path))
+    facts = DocxFacts(
+        text=qtext.docx_text(path, drop_toc=drop_toc),
+        tables=[(len(t.rows), len(t.columns)) for t in doc.tables],
+        images=sum(
+            1 for el in doc.element.body.iter() if el.tag in (qn("w:drawing"), qn("w:pict"))
+        ),
+    )
+    return facts
+
+
+def pdf_facts(path: Path) -> tuple[str, list[tuple[int, int]]]:
+    """pdfplumber 一次打开拿齐 PDF 侧事实：全文 + 表格形状。
+
+    无框表检测不到（pdfplumber 依赖线条）——这是 §7.2 写明的已知误差源，
+    调用方据此判定 `table_detect_unreliable`，不要把低值当内容错误。
+    """
+    import pdfplumber
+
+    parts: list[str] = []
+    shapes: list[tuple[int, int]] = []
+    with pdfplumber.open(str(path)) as pdf:
+        for page in pdf.pages:
+            parts.append(page.extract_text() or "")
+            for table in page.extract_tables() or []:
+                if table and table[0]:
+                    shapes.append((len(table), len(table[0])))
+    return "\n".join(parts), shapes
+
+
+def _pdf_images(path: Path) -> int:
+    doc = fitz.open(str(path))
+    try:
+        return sum(len(page.get_images(full=False)) for page in doc)
+    finally:
+        doc.close()
+
+
+def _pdf_pages(path: Path) -> int:
+    doc = fitz.open(str(path))
+    try:
+        return doc.page_count
+    finally:
+        doc.close()
+
+
+# ---------------------------------------------------------------- 指标
+def shape_ratio_of(src: list[tuple[int, int]], dst: list[tuple[int, int]]) -> float:
+    """按出现顺序逐表比较 `(行, 列)` 的相等占比。
+
+    分母取两侧较大值：个数不同本身就是退化，不能让「只比前 10 张」把结论美化。
+    个数相同且逐表相等 → 1.0。
+    """
+    if not src and not dst:
+        return 1.0
+    if not src or not dst:
+        return 0.0
+    matched = sum(1 for a, b in zip(src, dst) if a == b)
+    return matched / max(len(src), len(dst))
+
+
+def docx2pdf_metrics(src: Path, dst: Path, pages_src: int | None = None) -> dict[str, float | int | bool | None]:
+    """§7.1：页数、文本、表格形状。
+
+    `pages_src` 由引擎从 Word 侧拿到（`ComputeStatistics(2)`），这里不猜；
+    拿不到就只报 PDF 页数，不编造 `pages_match`。
+
+    `table_shape_ratio` **仅在表格个数相等时给出**（§7.1 原文就限定「表格个数相同的前提下」）。
+    个数不等时置 `None`：pdfplumber 会把跨页大表、带框段落切成多张碎片（22 页样本实测
+    源 22 张 → PDF 侧 59 张），此时按位置比形状必然是 0，报 0 等于用检测缺陷冒充内容错误。
+    """
+    docx = docx_facts(src, drop_toc=True)
+    pdf_text = qtext.pdf_text(dst, drop_toc=True)
+
+    src_norm = qtext.normalize(docx.text)
+    dst_norm = qtext.normalize(pdf_text.body)
+
+    shapes_src = docx.tables or []
+    shapes_pdf = pdf_facts(dst)[1]
+    same_count = len(shapes_src) == len(shapes_pdf)
+    shape_ratio = shape_ratio_of(shapes_src, shapes_pdf) if same_count else None
+
+    out: dict[str, float | int | bool | None] = {
+        "text_ratio": round(qtext.seq_ratio(src_norm, dst_norm), 4),
+        "lost_chars": qtext.lost_chars(src_norm, dst_norm),
+        "chars_src": len(src_norm),
+        "chars_pdf": len(dst_norm),
+        "hf_lines_stripped": len(pdf_text.hf_lines),
+        "pages_pdf": pdf_text.pages,
+        "table_count_src": len(shapes_src),
+        "table_count_pdf": len(shapes_pdf),
+        "table_shape_ratio": None if shape_ratio is None else round(shape_ratio, 4),
+        "table_shape_match": same_count and shapes_src == shapes_pdf,
+        # 门禁位：个数不等时为 None（对齐无意义），相等时才给布尔结论
+        "table_shape_gate": (shapes_src == shapes_pdf) if same_count else None,
+    }
+    if pages_src is not None:
+        out["pages_src"] = int(pages_src)
+        out["pages_match"] = int(pages_src) == pdf_text.pages
+    return out
+
+
+def pdf2docx_metrics(src: Path, dst: Path) -> dict[str, float | int | bool]:
+    """§7.2：文本丢失、表格个数与形状、图片数（仅记录）。
+
+    `text_ratio` 是序列相似度，**只作参考**：重建会重排单元格内文字，
+    实测同一文档字符零丢失但序列相似度只有 0.76。合格看 `lost_chars`。
+    """
+    pdf_raw, shapes_pdf = pdf_facts(src)
+    docx = docx_facts(dst)
+
+    src_norm = qtext.normalize(pdf_raw)
+    dst_norm = qtext.normalize(docx.text)
+
+    tables_dst = docx.tables or []
+    n_src, n_dst = len(shapes_pdf), len(tables_dst)
+    count_ratio = min(n_src, n_dst) / max(n_src, n_dst) if max(n_src, n_dst) else 1.0
+
+    return {
+        "text_ratio": round(qtext.seq_ratio(src_norm, dst_norm), 4),
+        "lost_chars": qtext.lost_chars(src_norm, dst_norm),
+        "extra_chars": qtext.extra_chars(src_norm, dst_norm),
+        "chars_src": len(src_norm),
+        "chars_dst": len(dst_norm),
+        "pages_pdf": _pdf_pages(src),
+        "tables_src": n_src,
+        "tables_dst": n_dst,
+        "table_count_ratio": round(count_ratio, 4),
+        "table_shape_ratio": round(shape_ratio_of(shapes_pdf, tables_dst), 4),
+        "table_shape_match": shapes_pdf == tables_dst,
+        # 个数不等时按位置比形状没有意义（59 vs 77 必然低），门禁位置 None 交由个数指标说话
+        "table_shape_gate": (shapes_pdf == tables_dst) if n_src == n_dst else None,
+        "big_tables_src": sum(1 for r, _ in shapes_pdf if r >= BIG_TABLE_ROWS),
+        "big_tables_dst": sum(1 for r, _ in tables_dst if r >= BIG_TABLE_ROWS),
+        "images_src": _pdf_images(src),
+        "images_dst": docx.images,
+    }
+
+
+# ---------------------------------------------------------------- 判定
+def evaluate(kind: str, metrics: dict, cfg: Config) -> list[str]:
+    """把指标变成警告码。**只产警告，不改 status**——是否合格由回归/使用者判断。
+
+    阈值来自 config（§6），不在这里写死数字，否则改阈值要改代码。
+    """
+    warns: list[str] = []
+    if kind == "docx2pdf":
+        if metrics.get("pages_match") is False:
+            warns.append("pages_mismatch")
+        ratio = metrics.get("text_ratio")
+        if isinstance(ratio, float) and ratio < cfg.text_min:
+            warns.append(f"text_ratio_low: {ratio:.4f} < {cfg.text_min}")
+        shape = metrics.get("table_shape_ratio")  # 个数不等时为 None，不判形状
+        if metrics.get("table_count_src") and isinstance(shape, float) and shape < cfg.table_min:
+            warns.append(f"table_shape_mismatch: {shape:.4f} < {cfg.table_min}")
+        if (
+            metrics.get("table_count_src")
+            and metrics.get("table_count_pdf") is not None
+            and metrics["table_count_src"] != metrics["table_count_pdf"]
+        ):
+            warns.append(
+                f"table_count_differs: {metrics['table_count_src']}/{metrics['table_count_pdf']}"
+                "（PDF 侧碎片化，形状指标不参与判定）"
+            )
+    elif kind == "pdf2docx":
+        lost = metrics.get("lost_chars")
+        if isinstance(lost, int) and lost > 0:
+            warns.append(f"text_loss: {lost} chars")
+        n_src = metrics.get("tables_src") or 0
+        shape = metrics.get("table_shape_ratio")
+        # 只在两侧表数相等时判形状：59 vs 77 按位置对齐，低值是计数差异的产物，不是内容错误
+        if n_src and metrics.get("table_shape_gate") is False and isinstance(shape, float):
+            warns.append(f"table_shape_mismatch: {shape:.4f} < {cfg.pdf2docx_table_shape_min}")
+        count_ratio = metrics.get("table_count_ratio")
+        if (
+            n_src
+            and isinstance(count_ratio, float)
+            and count_ratio < cfg.pdf2docx_table_count_min
+        ):
+            warns.append(f"table_count_low: {count_ratio:.4f}")
+        if not n_src and (metrics.get("tables_dst") or 0) > 0:
+            warns.append("table_detect_unreliable")
+    return warns

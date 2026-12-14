@@ -1,0 +1,37 @@
+// docconv 启动器资源：图标 + 版本信息
+// 编译：windres tools/docconv_launcher.rc -O coff -o tools/docconv_launcher_res.o
+//      然后把它作为额外输入交给 rustc。
+//
+// 注意：源文件是 UTF-8，必须显式声明代码页，否则 windres 按本地 ANSI(GBK)
+// 读取，中文 FileDescription 会变成乱码。
+#pragma code_page(65001)
+
+#include <winver.h>
+
+1 ICON "../assets/docconv.ico"
+
+1 VERSIONINFO
+FILEVERSION     1,0,0,0
+PRODUCTVERSION  1,0,0,0
+FILEOS          0x40004
+FILETYPE        0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "080404b0"
+    BEGIN
+      VALUE "CompanyName",      "docconv"
+      VALUE "FileDescription",  "docconv - 文档格式转换工具"
+      VALUE "FileVersion",      "1.0.0.0"
+      VALUE "InternalName",     "docconv"
+      VALUE "OriginalFilename", "docconv.exe"
+      VALUE "ProductName",      "docconv"
+      VALUE "ProductVersion",   "1.0.0.0"
+      VALUE "LegalCopyright",   "docconv"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x804, 1200
+  END
+END

@@ -1,0 +1,2 @@
+# 仅测试环境需要（运行期依赖见 requirements.txt，M6 产出）
+pytest==9.2.0
