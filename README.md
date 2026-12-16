@@ -12,6 +12,11 @@
 > 原件与产物不随仓库分发（`.gitignore` 排除），仓库只保留 `expected.json` 与
 > `notes.md`（记录基准是怎么定的）。克隆后这些用例自动 skip，其余测试照常跑；
 > 本地把原件放回对应目录即可恢复完整回归。
+>
+> **`samples/` 是另一条规矩**：这里的东西随仓库分发，所以**只放合成样本**——
+> 每个二进制都必须能由 `samples/make_sample.py` 或 `tools/probe_*.py` 重新生成，
+> 并登记在 [`samples/README.md`](samples/README.md)。`tests/test_samples_hygiene.py`
+> 会校验清单完整性，并扫描手机号/身份证/邮箱/公司名/许可证号等真实信息，命中即失败。
 
 ---
 

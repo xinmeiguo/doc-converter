@@ -1077,5 +1077,10 @@ PySide6-Essentials==6.12.1   # M5 GUI：只装 Essentials，完整 PySide6 多�
 - 新增/修改架构决策 → 先在 §1 增补 ADR，再改代码。
 - 改指标口径 → 必须同步更新 `tests/golden/*/expected.json` 并在 `task.md` 记一条回归任务。
 - 禁止在代码里出现未在 ADR 中说明的引擎切换逻辑。
-- 提交前必须 `ruff check .` 与 `pytest` 全绿（CI 的 `test` job 依次跑这两步）；
+- 提交前必须 `ruff check .` 与 `pytest` 全绿（测试在本地跑；CI 的 `package` job 只跑 `ruff check .` 当发版闸门）；
   版本号只改 `src/docconv/__init__.py`，`tools/*.rc` 与安装器的数字由 `tests/test_packaging.py` 校验。
+- **`samples/` 下所有二进制必须由脚本生成、并登记在 `samples/README.md`**；
+  `tests/test_samples_hygiene.py` 校验清单完整性、生成器可复现性，并扫描真实联系方式与单位名。
+  这条规矩来自 2026-12-16 的事故：`samples/pdf_cases/加密_仅权限限制.pdf` 曾是一份真实客户
+  表单的副本（公司名/联系人/电话/地址/身份证号/许可证号），随公开仓库分发了两个多月；
+  事后清空该目录、改为脚本合成、重写历史并重建仓库。
