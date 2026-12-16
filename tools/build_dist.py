@@ -347,7 +347,7 @@ workers = 1              # 并行进程数；GUI 会按文件量自动决定，�
 enabled = true
 text_min = 0.995         # 文本一致率门禁（Word 导出实测可达 1.0000）
 table_min = 0.95
-pdf2docx_table_count_min = 0.90
+pdf2docx_big_table_min = 0.90   # 大表（行数≥5）数量比；个数比只作诊断
 pdf2docx_table_shape_min = 0.85
 
 [fonts]

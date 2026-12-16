@@ -10,6 +10,8 @@ dynamic = ["version"]
 description = "本地批量文档格式转换（DOCX ↔ PDF），格式保真优先"
 readme = "README.md"
 requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     # 与 requirements.txt 完全一致（tests/test_packaging.py 会比对，防止两处漂移）
     "pywin32==312",

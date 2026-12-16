@@ -17,12 +17,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # tools/：材质探针模块就在同目录
 
 from PIL import ImageGrab
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
-from docconv.gui import mica
+import mica_probe as mica  # 材质探针实现（不进交付包，见 ADR-016）
 
 W, H, X, Y = 760, 500, 320, 240
 

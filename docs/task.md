@@ -287,6 +287,14 @@ DOCX→PDF 3 成功/1 失败（故意损坏样本）、PDF→DOCX 3 成功/0 失
   （清单校验 + 真实信息扫描 + 生成器可复现性 + 规则自检）。诱因：2026-12-16 发现
   `pdf_cases/加密_仅权限限制.pdf` 曾是一份真实客户表单副本，随公开仓库分发两个多月；
   已清空该目录、重写仓库历史并删库重建（旧 URL 现为 404）。
+- [x] **T7.10 指标口径与代码对齐**：`design.md` §7.2 在 2026-12-09 就定了「大表覆盖 + 丢失字符」，
+  但代码一直用 `pdf2docx_table_count_min = 0.90` 卡**表格个数比**——22 页 FAT 样本（源 59 张 /
+  产物 77 张 = 0.77）因此每次都亮假警报。按文档口径改正：
+  ①新增 `big_table_ratio`（行数 ≥5 的数量比）与门槛 `[qc] pdf2docx_big_table_min = 0.90`；
+  ②个数比降级为诊断项，两侧不同时记 `table_count_differs` 但**不判失败**；
+  ③旧配置键写进 toml 会报错并直接指到新键（不静默忽略）；
+  ④README 门禁表、`tools/build_dist.py` 的 config 模板、GUI 短标签同步。
+  验收：`tests/test_metrics_gate.py`（含 22 页真实样本端到端），golden 偏差表为空。
 
 **M7 验收**：`ruff check .` 全绿；`pytest` **212 passed**（M6 结束时 80）；golden 偏差表为空；
 真机 Word（v16.0）跑通 DOCX→PDF 与 PDF→DOCX 混合批处理 3/3。

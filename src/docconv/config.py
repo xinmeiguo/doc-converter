@@ -34,7 +34,7 @@ _ENUMS: dict[str, tuple[str, ...]] = {
 _RATIOS = (
     "text_min",
     "table_min",
-    "pdf2docx_table_count_min",
+    "pdf2docx_big_table_min",
     "pdf2docx_table_shape_min",
 )
 
@@ -59,7 +59,8 @@ class Config:
     qc_enabled: bool = True
     text_min: float = 0.995
     table_min: float = 0.95
-    pdf2docx_table_count_min: float = 0.90
+    # 大表（行数 ≥5）数量比。个数比不作门槛：PDF 侧碎片化会让它天然偏低（见 design.md §7.2）
+    pdf2docx_big_table_min: float = 0.90
     pdf2docx_table_shape_min: float = 0.85
 
     font_report_missing: bool = True
@@ -118,7 +119,7 @@ _FIELD_MAP = {
     ("qc", "enabled"): "qc_enabled",
     ("qc", "text_min"): "text_min",
     ("qc", "table_min"): "table_min",
-    ("qc", "pdf2docx_table_count_min"): "pdf2docx_table_count_min",
+    ("qc", "pdf2docx_big_table_min"): "pdf2docx_big_table_min",
     ("qc", "pdf2docx_table_shape_min"): "pdf2docx_table_shape_min",
     ("fonts", "report_missing"): "font_report_missing",
     ("log", "level"): "log_level",
@@ -127,6 +128,16 @@ _FIELD_MAP = {
 # 认得但**尚未实现**的键：写进 toml 会明确告警，而不是当没看见（那才是真正的静默失败）
 _RESERVED = {
     ("engine", "allow_virtual_printer"): "ADR-011 的虚拟打印机降级尚未实现",
+}
+
+# **改过名的键**：报错而不是当「未知键」——否则升级后只看到一句「未知配置项」，
+# 根本不知道该怎么改。这里给出一句能照做的提示。
+_RENAMED = {
+    ("qc", "pdf2docx_table_count_min"): (
+        "[qc] pdf2docx_table_count_min 已废弃：表格个数比不再作门槛"
+        "（PDF 侧检测碎片化会让它天然偏低，见 design.md §7.2），"
+        "请改用 [qc] pdf2docx_big_table_min = 0.90（大表数量比，行数 ≥5）"
+    ),
 }
 
 
@@ -144,6 +155,8 @@ def _apply_toml(cfg: Config, data: dict) -> None:
                     section, key, _RESERVED[(section, key)],
                 )
                 continue
+            if (section, key) in _RENAMED:
+                raise ValueError(_RENAMED[(section, key)])
             if (section, key) == ("output", "keep_structure"):
                 # 反义映射：`keep_structure = false` 等价于命令行 `--flat`，内部只留 `flat` 一个真源
                 if not isinstance(val, bool):

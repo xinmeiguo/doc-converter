@@ -234,7 +234,7 @@
 合法透明（不开它 Qt 会把整个矩形填成不透明黑，圆角变直角、阴影没地方画）。底色是不透明的，
 所以不会出现"白底透亮"的问题。
 
-**`gui/mica.py` 保留但不调用**：`apply(window, prefer="auto"|"mica"|"acrylic"|"wca")` 完整可用，
+**材质探针保留但不进交付包**：`tools/mica_probe.py`（原 `gui/mica.py`），`apply(window, prefer="auto"|"mica"|"acrylic"|"wca")` 完整可用，
 留给将来确认支持材质的机器再评估。它是唯一能在窗口背后**真模糊**的路线（Win10 的
 `SetWindowCompositionAttribute`），而 DWM 的两种 backdrop 都只采样壁纸、Mica 本身还不透明。
 
@@ -496,7 +496,6 @@ docconv/
 │   ├── gui/                   # M5，与内核同进程、零 IPC（ADR-014）
 │   │   ├── main.py            # 进程入口：Fusion + 字体 + QSS + 日志落盘
 │   │   ├── frameless.py       # GlassWindow：圆角自绘、阴影、边缘缩放、Aero Snap
-│   │   ├── mica.py            # 系统材质（默认不调用，见 ADR-016）
 │   │   ├── theme.py           # 色板 + 全部 QSS
 │   │   ├── widgets.py         # 标题栏、AppMark、WinButton、Card、StatusDelegate
 │   │   ├── model.py           # ResultsModel：按任务铺开、原地 dataChanged
@@ -515,6 +514,7 @@ docconv/
 │   └── test_*.py
 ├── tools/                     # 探针与验收脚本（不进交付目录）
 │   ├── probe_*.py             # 环境/引擎/材质/壁纸实测（含原仓库根的 7 个引擎探针）
+│   ├── mica_probe.py          # 窗口材质探测（Win11 Mica / Acrylic / WCA），不进交付包（ADR-016）
 │   ├── shot_gui.py            # 截系统图（PIL.ImageGrab）核对布局、圆角与阴影
 │   └── e2e_gui.py             # 离屏 GUI 端到端（QTest 点击流）
 └── out/                       # 默认输出根目录
@@ -856,7 +856,7 @@ allow_virtual_printer = true  # **保留键**：ADR-011 的打印降级尚未实
 enabled = true
 text_min = 0.995
 table_min = 0.95
-pdf2docx_table_count_min = 0.90
+pdf2docx_big_table_min = 0.90   # 大表（行数≥5）数量比；表格个数比只作报告诊断，不作门禁
 pdf2docx_table_shape_min = 0.85
 
 [fonts]
@@ -925,6 +925,7 @@ CLI 参数覆盖 config，config 覆盖内置默认。**三层顺序固定，不
 | `table_count_src` | pdfplumber `find_tables()` 的数量 |
 | `table_count_ratio` | `min(src,dst)/max(src,dst)` |
 | `table_shape_ratio` | 按出现顺序对齐后，`(rows, cols)` 一致的表占比 |
+| `big_table_ratio` | 大表（行数 ≥5）数量比 `min(big_src,big_dst)/max(...)`，**这就是表结构门禁** |
 | `images_src/dst` | PDF 图片数 vs DOCX 内联图片数，仅记录，不计入合格判定 |
 
 **已知误差源，必须写进报告的 `warnings`**：
@@ -949,6 +950,12 @@ CLI 参数覆盖 config，config 覆盖内置默认。**三层顺序固定，不
    这是**结构等价、对象类型不同**，`table_count_ratio` 低不等于内容错。
    报告维度应是：`tables_dst` / `tables_src` / `big_tables_dst`（行数 ≥5）三者并列，
    由人判断碎片化程度。
+
+   **因此表结构门禁用 `big_table_ratio`（大表数量比，阈值 `[qc] pdf2docx_big_table_min = 0.90`），
+   不用 `table_count_ratio`**。个数比只作为报告里的诊断列；两侧个数不同时记一条
+   `table_count_differs` 说明原因，但不判失败——碎片化主要产生单行伪表，
+   把它当门槛会把「检测器碎片化」记成「内容缺失」。（2026-12-09 定口径，2026-12-16 代码才对齐，
+   此前 `pdf2docx_table_count_min = 0.90` 一直是个假警报。）
 
 3. **像素指标只作参考，不设阈值**。19 份真实表单闭环（WPS 版 PDF → 重建 → Word 导出）
    严格 IoU 0.20、±2px 0.70；而 DOCX→PDF 同引擎对照能到 1.0000。差距来自重建后表格位置

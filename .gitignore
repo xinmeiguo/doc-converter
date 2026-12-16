@@ -54,3 +54,8 @@ desktop.ini
 
 # 推送临时工作目录
 .tmp_push/
+
+# ── 覆盖率 / 测试工具产物（含本机绝对路径，不入库）─────────────
+.coverage
+.coverage.*
+htmlcov/

@@ -72,6 +72,7 @@ class ResultsModel(QAbstractTableModel):
         "text_ratio_low": "文本偏少",
         "text_loss": "丢字符",
         "table_shape_mismatch": "表格变形",
+        "big_table_low": "大表偏少",
         "table_count_differs": "表数不同",
         "qc_failed": "核对失败",
         "field_update_failed": "域未更新",

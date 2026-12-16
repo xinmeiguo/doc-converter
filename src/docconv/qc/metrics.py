@@ -168,6 +168,11 @@ def pdf2docx_metrics(src: Path, dst: Path) -> dict[str, float | int | bool]:
     tables_dst = docx.tables or []
     n_src, n_dst = len(shapes_pdf), len(tables_dst)
     count_ratio = min(n_src, n_dst) / max(n_src, n_dst) if max(n_src, n_dst) else 1.0
+    # 大表（行数 ≥ BIG_TABLE_ROWS）才是「内容有没有被吃掉」的信号：
+    # 碎片化主要产生单行伪表，两侧个数比因此天然偏低（22 页样本 59 → 77）。
+    big_src = sum(1 for r, _ in shapes_pdf if r >= BIG_TABLE_ROWS)
+    big_dst = sum(1 for r, _ in tables_dst if r >= BIG_TABLE_ROWS)
+    big_ratio = min(big_src, big_dst) / max(big_src, big_dst) if max(big_src, big_dst) else 1.0
     pages_src, images_src = _pdf_pages_and_images(src)  # 一次打开拿两个数
 
     return {
@@ -184,8 +189,9 @@ def pdf2docx_metrics(src: Path, dst: Path) -> dict[str, float | int | bool]:
         "table_shape_match": shapes_pdf == tables_dst,
         # 个数不等时按位置比形状没有意义（59 vs 77 必然低），门禁位置 None 交由个数指标说话
         "table_shape_gate": (shapes_pdf == tables_dst) if n_src == n_dst else None,
-        "big_tables_src": sum(1 for r, _ in shapes_pdf if r >= BIG_TABLE_ROWS),
-        "big_tables_dst": sum(1 for r, _ in tables_dst if r >= BIG_TABLE_ROWS),
+        "big_tables_src": big_src,
+        "big_tables_dst": big_dst,
+        "big_table_ratio": round(big_ratio, 4),
         "images_src": images_src,
         "images_dst": docx.images,
     }
@@ -226,13 +232,22 @@ def evaluate(kind: JobKind | str, metrics: dict, cfg: Config) -> list[str]:
         # 只在两侧表数相等时判形状：59 vs 77 按位置对齐，低值是计数差异的产物，不是内容错误
         if n_src and metrics.get("table_shape_gate") is False and isinstance(shape, float):
             warns.append(f"table_shape_mismatch: {shape:.4f} < {cfg.pdf2docx_table_shape_min}")
-        count_ratio = metrics.get("table_count_ratio")
+        # 表结构主口径：**大表覆盖**（design.md §7.2 第 2 条）。个数比只作诊断——
+        # 22 页 FAT 样本源 59 张 / 产物 77 张、个数比 0.77，但 22 个真实表全部还原，
+        # 拿个数比当门槛会把「检测碎片化」记成「内容缺失」（2026-12-09 实测后已废弃）。
+        big_ratio = metrics.get("big_table_ratio")
         if (
-            n_src
-            and isinstance(count_ratio, float)
-            and count_ratio < cfg.pdf2docx_table_count_min
+            (metrics.get("big_tables_src") or 0)
+            and isinstance(big_ratio, float)
+            and big_ratio < cfg.pdf2docx_big_table_min
         ):
-            warns.append(f"table_count_low: {count_ratio:.4f}")
+            warns.append(f"big_table_low: {big_ratio:.4f} < {cfg.pdf2docx_big_table_min}")
+        if n_src and n_src != (metrics.get("tables_dst") or 0):
+            # 诊断信息，不是门禁：让报告说清「两侧个数不同」，避免以后有人以为漏算了
+            warns.append(
+                f"table_count_differs: {n_src}/{metrics.get('tables_dst')}"
+                "（检测碎片化，不作门禁）"
+            )
         if not n_src and (metrics.get("tables_dst") or 0) > 0:
             warns.append("table_detect_unreliable")
     return warns
