@@ -1,21 +1,33 @@
-"""生成 T0.3 测试样本：含目录域、合并单元格表格、页眉页脚、中英混排。
+"""生成测试样本：正文样本（T0.3）+ 三种异常 PDF（T2.3）。
 
 样本特征刻意覆盖转换中最容易出问题的部分：
 - TOC 域（需要 Fields.Update 才会算出正确页码）
 - 合并单元格（跨行/跨列）
 - 页眉页脚（影响文本比对，后续 QC 需要剥离）
 - 中英混排（字体度量与断行）
+
+**为什么异常 PDF 也由脚本生成**：`pdf_cases/` 原先放的是真实客户表单的副本
+（含公司名/联系人/电话），既不该进仓库，也没法解释是怎么造出来的。
+现在四类异常（权限受限 / 需密码 / 扫描件 / 损坏）全部由本脚本合成，可复现、零敏感信息。
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import fitz
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
+
+# 异常 PDF 的正文：全部是合成文本，不含任何真实单位/人名/联系方式
+PDF_CASE_TEXT = (
+    "Synthetic sample for docconv QC cases.\n"
+    "This page exists only to exercise permission / password / scan detection.\n"
+    "Value A: 42    Value B: 3.14    Unit: synthetic\n"
+)
 
 
 def add_toc(paragraph) -> None:
@@ -124,6 +136,67 @@ def build(out: Path) -> None:
     print(f"已生成: {out}  ({out.stat().st_size} bytes)")
 
 
+def _blank_text_page() -> fitz.Document:
+    """一页带文字层的合成 PDF（作为三种异常样本的底稿）。"""
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)  # A4
+    page.insert_textbox(fitz.Rect(60, 60, 535, 300), PDF_CASE_TEXT, fontsize=12)
+    return doc
+
+
+def build_pdf_cases(out_dir: Path) -> None:
+    """生成四类异常 PDF，对应 `engines/pdf2docx.probe` 的四条判定分支。"""
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1) 仅权限限制：能打开、能读字，但禁打印/禁复制（needs_pass=0）
+    restricted = out_dir / "加密_仅权限限制.pdf"
+    doc = _blank_text_page()
+    try:
+        allowed = fitz.PDF_PERM_ACCESSIBILITY | fitz.PDF_PERM_ANNOTATE | fitz.PDF_PERM_FORM
+        doc.save(
+            str(restricted),
+            encryption=fitz.PDF_ENCRYPT_AES_256,
+            owner_pw="synthetic-owner",
+            user_pw="",  # 空用户密码 = 不需要打开密码
+            permissions=allowed,
+        )
+    finally:
+        doc.close()
+
+    # 2) 需要打开密码：needs_pass=1，authenticate("") 失败
+    protected = out_dir / "加密_需打开密码.pdf"
+    doc = _blank_text_page()
+    try:
+        doc.save(
+            str(protected),
+            encryption=fitz.PDF_ENCRYPT_AES_256,
+            owner_pw="synthetic-owner",
+            user_pw="synthetic-pass",
+        )
+    finally:
+        doc.close()
+
+    # 3) 扫描件：整页一张图，没有文字层
+    scanned = out_dir / "扫描件_无文字层.pdf"
+    doc = fitz.open()
+    try:
+        page = doc.new_page(width=595, height=842)
+        pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 32, 32), 0)
+        pix.clear_with(230)
+        page.insert_image(page.rect, pixmap=pix)
+        doc.save(str(scanned))
+    finally:
+        doc.close()
+
+    # 4) 损坏文件：PDF 头之后是垃圾字节，任何解析器都应报错
+    broken = out_dir / "损坏.pdf"
+    broken.write_bytes(b"%PDF-1.7\n" + bytes(range(256)) * 4)
+
+    for path in (restricted, protected, scanned, broken):
+        print(f"已生成: {path}  ({path.stat().st_size} bytes)")
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parent
     build(root / "sample_basic.docx")
+    build_pdf_cases(root / "pdf_cases")
