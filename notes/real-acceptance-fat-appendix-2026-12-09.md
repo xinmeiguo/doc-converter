@@ -22,7 +22,7 @@
 | 表格 | **22 个**，最大 19×14（逻辑）、22×3，最小 3×3 |
 | 分页符 | **13 个硬分页**（`w:br w:type="page"`） |
 | 表格重复标题行 | **11 处 `tblHeader`** |
-| 页眉 | `header2.xml`：供应商… / Factory Acceptance Test… / 客户 logo |
+| 页眉 | `header2.xml`：供应商抬头… / Factory Acceptance Test… / 客户 logo |
 | 页脚 | `footer2.xml`：文件编号/页码/型号/版本 + 红色双语标语 |
 | 页脚域 | **PAGE + NUMPAGES**（缓存值 `6 of 48`，抽出前的旧上下文） |
 | 正文域 | `EQ \F(P2-P1,10)` 公式域 ×1 |

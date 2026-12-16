@@ -67,7 +67,7 @@ M1 出口原剩两个缺口（见 `task.md` M1 段）：目录域（TOC）、跨
 ### 1. 批注：工具不导出，Word「另存为 PDF」默认导出
 
 基准 1（`SaveAs2(17)`）比工具产物多 4,235 个规范化字符，全部是 9 条 `批注[uN]: ...` 审阅意见
-（内容如「Please include 客户设备 Equipment ID…」）。原因是 `docx2pdf._export()` 传
+（内容如「Please include <设备编号>…」）。原因是 `docx2pdf._export()` 传
 `Item=WD_EXPORT_DOCUMENT_CONTENT`，只导出正文；而 `SaveAs2` 默认把批注也写进 PDF。
 
 这是**导出参数选择**，不是缺陷：用户目标是「尽量保持源格式不变」，批注是审阅痕迹，

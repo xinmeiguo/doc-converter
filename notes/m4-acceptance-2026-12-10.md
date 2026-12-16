@@ -144,9 +144,9 @@ Word 是隐藏的，用户双击打开的有窗口，宁可漏杀一个孤儿也
 ## 六、复现命令
 
 ```bash
-python tools/make_corpus.py --out <工作目录>/m4-corpus      # 建 100 份语料 + 指纹清单
-docconv batch <工作目录>/m4-corpus --recursive -o out/a --workers 1
-docconv batch <工作目录>/m4-corpus --recursive -o out/b --workers 2
-python tools/make_corpus.py --out <工作目录>/m4-corpus --verify   # 源目录指纹复核
+python tools/make_corpus.py --out out/m4-corpus      # 建 100 份语料 + 指纹清单
+docconv batch out/m4-corpus --recursive -o out/a --workers 1
+docconv batch out/m4-corpus --recursive -o out/b --workers 2
+python tools/make_corpus.py --out out/m4-corpus --verify   # 源目录指纹复核
 pytest tests -q                                                  # 59 passed
 ```

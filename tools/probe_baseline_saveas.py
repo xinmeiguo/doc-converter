@@ -8,18 +8,22 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "src"))
 
 import win32com.client.dynamic
 
 WORD_CLSID = "{000209FF-0000-0000-C000-000000000046}"
 
-SRC = Path(r"samples\fat-appendix-22p.docx")
-OUT_DIR = Path(r"out_fat")
+SRC = REPO / "samples" / "fat-appendix-22p.docx"  # 客户样本，不入库
+OUT_DIR = REPO / "out_fat"
 WD_FORMAT_PDF = 17
 
 
 def main() -> int:
+    if not SRC.is_file():
+        print(f"样本缺失（客户原件不入库）：{SRC}")
+        return 2
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     dst = (OUT_DIR / (SRC.stem + "_baseline_saveas.pdf")).resolve()
     if dst.exists():
