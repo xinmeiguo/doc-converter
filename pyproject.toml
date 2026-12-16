@@ -1,0 +1,112 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "docconv"
+# 版本单一真源 = src/docconv/__init__.py 的 __version__。
+# tools/*.rc 与安装器里的数字由 tests/test_packaging.py 钉住，漂移即红。
+dynamic = ["version"]
+description = "本地批量文档格式转换（DOCX ↔ PDF），格式保真优先"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    # 与 requirements.txt 完全一致（tests/test_packaging.py 会比对，防止两处漂移）
+    "pywin32==312",
+    "pdf2docx==0.5.13",
+    "PyMuPDF==1.27.2.3",
+    "pdfplumber==0.11.9",
+    "python-docx==1.2.0",
+    "PySide6-Essentials==6.12.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0", "ruff==0.17.7"]
+# 可选重建引擎：约 2GB（含 torch），不进默认环境
+docling = ["docling"]
+
+[project.scripts]
+docconv = "docconv.cli:main"
+
+[project.gui-scripts]
+docconv-gui = "docconv.gui:run"
+
+[project.urls]
+Repository = "https://github.com/xinmeiguo/doc-converter"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+docconv = ["assets/*.ico"]
+
+[tool.setuptools.dynamic]
+version = { attr = "docconv.__version__" }
+
+# ---------------------------------------------------------------- pytest
+# 取代原来的 pytest.ini：一份配置就够了（rootdir 也稳定落在仓库根）。
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "e2e: 需要本机 Office 的真实转换（无引擎时自动 skip）",
+]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+target-version = "py313"
+# 110 而不是 100：这个仓库是手写折行的（注释里常带实测数据，硬折会更难读），
+# 取一个「比现状略宽松、但能挡住新的超长行」的值，避免为了对齐做无意义的大范围改写。
+line-length = 110
+src = ["src", "tests", "tools"]
+extend-exclude = [".venv", "dist", "dist_*", "out_*", "build", "tools/inno"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "W",
+    "F",    # pyflakes
+    "I",    # isort
+    "N",    # pep8-naming（Qt 的 camelCase 覆写已逐个 noqa 标注）
+    "UP",   # pyupgrade
+    "B",    # bugbear
+    "BLE",  # 宽 except 刻意用于失败隔离；ruff 只对「不记录日志的盲 except」报警
+    "C4",   # comprehension
+    "SIM",  # simplify
+    "RUF",  # ruff 自有规则
+    "S",    # bandit 安全规则（subprocess / 硬编码密码等）
+]
+ignore = [
+    "S101",  # assert：本项目用它做内部契约，测试里更是遍地都是
+    "S603",  # subprocess 调用：build 脚本就是要跑 pip / rustc
+    "S607",  # 只给可执行文件名：同上，PATH 解析是刻意的
+    "S311",  # random 非加密用途
+    "S110",  # try/except/pass：清理路径上吞异常是刻意的（清理失败不能拖垮批处理）
+    "S112",  # try/except/continue：同上，逐个文件尽力而为
+    "RUF001", "RUF002", "RUF003",  # 全角标点：中文注释与文案里是故意的
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = [
+    "S105", "S106",  # 测试里的假密码/假 token
+    "B011",          # assert False 在测试里是合法写法
+]
+"tools/*" = [
+    "E402",  # 探针脚本允许「先 sys.path 再 import」
+    "N803", "N806",  # Win32 常量名（HWND_TOPMOST / SWP_NOMOVE）照原样写更好查文档
+]
+"assets/*" = ["N803", "N806"]  # 图标脚本里的 W/H/N 是几何量，不是变量命名事故
+"probe_*.py" = ["E402", "N806"]  # 仓库根的临时探针，同 tools/
+# Qt 的虚函数签名要求默认参数是 QModelIndex()，这不是「可变默认值」的坑
+"src/docconv/gui/model.py" = ["B008"]
+
+[tool.ruff.format]
+# 格式化不参与 CI：本仓库是手写折行（注释里带实测数据），统一重排会淹掉真实改动。
+# 需要时手动 `ruff format <file>`。
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"

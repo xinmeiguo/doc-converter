@@ -72,6 +72,6 @@ class RunWorker(QObject):
                     "stopped": self._stop.is_set(),
                 }
             )
-        except BaseException as exc:  # noqa: BLE001  界面绝不显示 traceback（T5.5）
+        except BaseException as exc:  # 界面绝不显示 traceback（T5.5）
             log.exception("批处理异常退出")
             self.failed.emit(f"{type(exc).__name__}: {exc}")

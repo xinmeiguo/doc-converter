@@ -20,12 +20,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from PIL import ImageGrab  # noqa: E402
-from PySide6.QtCore import Qt, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PIL import ImageGrab
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QApplication
 
-from docconv.gui import theme  # noqa: E402
-from docconv.gui.window import MainWindow  # noqa: E402
+from docconv.gui import theme
+from docconv.gui.window import MainWindow
 
 
 def main() -> int:

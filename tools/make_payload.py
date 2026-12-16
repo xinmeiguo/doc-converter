@@ -4,7 +4,9 @@
 安装包本身用 deflate 会省体积，但解压慢；STORED 让安装秒完成，体积换速度。
 """
 from __future__ import annotations
-import sys, zipfile
+
+import sys
+import zipfile
 from pathlib import Path
 
 src = Path(sys.argv[1]).resolve()

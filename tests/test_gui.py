@@ -11,17 +11,17 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from pathlib import Path  # noqa: E402
+from pathlib import Path
 
-import pytest  # noqa: E402
+import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
 
-from docconv.gui.model import ResultsModel  # noqa: E402
-from docconv.models import Job, JobKind, JobResult, Stage, Status  # noqa: E402
+from docconv.gui.model import ResultsModel
+from docconv.models import Job, JobKind, JobResult, Stage, Status
 
 
 @pytest.fixture(scope="module")
@@ -208,3 +208,41 @@ def test_model_never_loses_a_result_on_unknown_job() -> None:
     model.update(JobResult(job=job, status=Status.OK))
     assert model.rowCount() == 1
     assert model.result_at(0) is not None
+
+
+# ---------------------------------------------------------------- 配置（design.md §6）
+def test_broken_config_still_opens_window(app, tmp_path: Path, monkeypatch) -> None:
+    """配置写错也不能让界面打不开：pythonw 没有控制台，崩了就只剩「双击没反应」。"""
+    (tmp_path / "config.toml").write_text("[bogus]\nx = 1\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    from docconv.gui.window import MainWindow
+
+    win = MainWindow()
+    try:
+        assert "未生效" in win.summary_label.text()
+        assert win._cfg.text_min == 0.995, "必须退回内置默认值"
+    finally:
+        win.close()
+        win.deleteLater()
+        app.processEvents()
+
+
+def test_configured_out_dir_is_honoured(app, tmp_path: Path, monkeypatch) -> None:
+    """`[output] dir` 在界面里也要生效，不能被「源旁建 out」的默认值盖掉。"""
+    (tmp_path / "config.toml").write_text('[output]\ndir = "cfg_out"\n', encoding="utf-8")
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "a.docx").write_bytes(b"x")
+    monkeypatch.chdir(tmp_path)
+
+    from docconv.gui.window import MainWindow
+
+    win = MainWindow()
+    try:
+        win.set_sources([tmp_path / "in"])
+        assert win.out_edit.text() == "", "配置已给出默认输出目录，不该再按源目录推算"
+        assert win._make_cfg().out_dir == (tmp_path / "cfg_out").resolve()
+    finally:
+        win.close()
+        win.deleteLater()
+        app.processEvents()

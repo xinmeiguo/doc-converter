@@ -41,7 +41,7 @@ def test_json_and_csv_written(tmp_path: Path) -> None:
 
 
 def test_csv_has_bom_and_all_metric_columns(tmp_path: Path) -> None:
-    json_path, csv_path = report.write_reports([_result(tmp_path)], tmp_path)
+    _json_path, csv_path = report.write_reports([_result(tmp_path)], tmp_path)
     raw = csv_path.read_bytes()
     assert raw.startswith(b"\xef\xbb\xbf"), "Excel 打开中文 CSV 必须有 BOM"
 
@@ -68,3 +68,16 @@ def test_summary_counts() -> None:
     # 空列表也要给出全零结构，调用方不必判 None
     s = report.summarize([])
     assert s["total"] == 0 and s["pages_mismatch"] == 0
+
+
+def test_summary_text_ratio_threshold_comes_from_config(tmp_path: Path) -> None:
+    """门槛不能写死在报告层：同一个 0.99 的文档，阈值不同结论必须不同。
+
+    以前 `summarize` 里硬编码 0.995，改了 `[qc] text_min` 之后门禁判定与报告汇总
+    会各说各话——控制台标了 `!`，JSON 里 `text_ratio_low` 却是 0。
+    """
+    r = _result(tmp_path)
+    r.metrics["text_ratio"] = 0.99
+
+    assert report.summarize([r])["text_ratio_low"] == 1, "默认 0.995 → 判为偏低"
+    assert report.summarize([r], text_min=0.98)["text_ratio_low"] == 0, "放宽到 0.98 → 合格"

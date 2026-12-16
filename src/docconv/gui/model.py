@@ -11,10 +11,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import ClassVar
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 from PySide6.QtGui import QColor
 
+from .. import view
 from ..models import Job, JobResult, Status
 from ..session import Plan
 
@@ -37,7 +39,7 @@ class ResultsModel(QAbstractTableModel):
     COLUMN_WIDTHS = (72, 300, 78, 66, 66, 58, 190)
 
     # 短标签表：key 是 reason / 阶段 / 警告名，value 是给人看的两三个字
-    REASON_TEXT = {
+    REASON_TEXT: ClassVar[dict[str, str]] = {
         "empty_file": "空文件",
         "legacy_doc": "旧格式",
         "password_protected": "需密码",
@@ -45,15 +47,16 @@ class ResultsModel(QAbstractTableModel):
         "unreadable": "读不了",
         "not_found": "找不到",
         "cancelled": "已取消",
+        "name_conflict": "重名跳过",
     }
-    STAGE_TEXT = {
+    STAGE_TEXT: ClassVar[dict[str, str]] = {
         "probe": "探测失败",
         "open": "打不开",
         "convert": "转换失败",
         "save": "保存失败",
         "qc": "核对失败",
     }
-    WARN_TEXT = {
+    WARN_TEXT: ClassVar[dict[str, str]] = {
         # 工程侧
         "stray_lock_file": "有锁文件",
         "name_collision": "重名改名",
@@ -199,27 +202,13 @@ class ResultsModel(QAbstractTableModel):
             return ""
         m = r.metrics
         if col == 2:
-            if "pages_pdf" not in m:
-                return "-"
-            pages = str(m["pages_pdf"])
-            if "pages_src" in m:
-                pages = f"{m['pages_pdf']}/{m['pages_src']}"
-                if m.get("pages_match") is False:
-                    pages += " !"
-            return pages
+            return view.pages_cell(m)
         if col == 3:
-            ratio = m.get("text_ratio")
-            return f"{float(ratio) * 100:.1f}%" if isinstance(ratio, (int, float)) else "-"
+            return view.text_ratio_cell(m)
         if col == 4:
-            if "tables_dst" in m:
-                txt = f"{m.get('tables_src', '-')}/{m['tables_dst']}"
-            elif "table_count_pdf" in m:
-                txt = f"{m.get('table_count_src', '-')}/{m['table_count_pdf']}"
-            else:
-                return "-"
-            return txt + (" !" if m.get("table_shape_gate") is False else "")
+            return view.tables_cell(m)
         if col == 5:
-            return f"{r.duration_s:.1f}s" if r.duration_s else "-"
+            return view.duration_cell(r)
         if col == 6:
             return self._note(r)
         return ""
@@ -235,7 +224,7 @@ class ResultsModel(QAbstractTableModel):
         elif r.reason:
             tags.append(cls.REASON_TEXT.get(r.reason, r.reason))
         for w in r.warnings:
-            key = str(w).split(":", 1)[0]
+            key = view.warning_key(w)
             cls._add_unique(tags, cls.WARN_TEXT.get(key, key))
         return ", ".join(t for t in tags if t)
 

@@ -85,7 +85,11 @@ QPushButton#primary {{
     padding: 8px 22px;
 }}
 QPushButton#primary:hover {{ background: #6E9BFF; }}
-QPushButton#primary:disabled {{ background: rgba(91, 140, 255, 0.28); border-color: transparent; color: rgba(11,18,32,0.5); }}
+QPushButton#primary:disabled {{
+    background: rgba(91, 140, 255, 0.28);
+    border-color: transparent;
+    color: rgba(11, 18, 32, 0.5);
+}}
 
 QPushButton#danger {{
     background: rgba(255, 122, 122, 0.16);
@@ -114,7 +118,11 @@ QLineEdit {{
 }}
 QLineEdit:focus {{ border: 1px solid rgba(91, 140, 255, 0.62); }}
 QLineEdit[readOnly="true"] {{ color: {INK_DIM}; }}
-QLineEdit:disabled {{ color: {INK_FAINT}; background: rgba(0, 0, 0, 0.12); border-color: rgba(255,255,255,0.06); }}
+QLineEdit:disabled {{
+    color: {INK_FAINT};
+    background: rgba(0, 0, 0, 0.12);
+    border-color: rgba(255, 255, 255, 0.06);
+}}
 
 QComboBox {{
     background: rgba(0, 0, 0, 0.22);

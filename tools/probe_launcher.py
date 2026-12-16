@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-import os
 import subprocess
 import sys
 import time
@@ -24,7 +23,7 @@ WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 def docconv_windows() -> list[tuple[int, int, int, int, int, int, str]]:
     found: list[tuple[int, int, int, int, int, int, str]] = []
 
-    def cb(hwnd, _):  # noqa: ANN001
+    def cb(hwnd, _):
         if not _user32.IsWindowVisible(hwnd):
             return True
         n = _user32.GetWindowTextLengthW(hwnd)

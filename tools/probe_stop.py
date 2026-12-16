@@ -13,14 +13,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from PIL import ImageGrab  # noqa: E402
-from PySide6.QtCore import QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PIL import ImageGrab
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication
 
-from docconv.gui import theme  # noqa: E402
-from docconv.gui.window import MainWindow  # noqa: E402
-from docconv.models import JobKind  # noqa: E402
-from docconv.util import procs  # noqa: E402
+from docconv.gui import theme
+from docconv.gui.window import MainWindow
+from docconv.models import JobKind
+from docconv.util import procs
 
 
 def main() -> int:
@@ -56,7 +56,8 @@ def main() -> int:
         print("汇总：", win.summary_label.text())
         left = {p: n for p, n in procs.spawned(base).items() if n == "winword.exe"}
         print("残留 winword：", left or "无")
-        win.raise_(); win.activateWindow()
+        win.raise_()
+        win.activateWindow()
         time.sleep(1.2)
         geo = win.geometry()
         full = ImageGrab.grab()

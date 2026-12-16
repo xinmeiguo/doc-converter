@@ -69,7 +69,7 @@ def pids_with_window() -> set[int]:
     """
     found: set[int] = set()
 
-    def visit(hwnd, _param):  # noqa: ANN001
+    def visit(hwnd, _param):
         try:
             if win32gui.IsWindowVisible(hwnd):
                 _thread, pid = win32process.GetWindowThreadProcessId(hwnd)

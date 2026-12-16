@@ -455,7 +455,11 @@ CLI (argparse)
                                   └→ qc/metrics.py ─→ qc/report.py
 ```
 
-**分层原则**：管线只管「顺序与失败隔离」，引擎只管「转换一件事」，质检只读产物。换引擎不改管线，改质检不改引擎。
+**分层原则**：管线只管「顺序与失败隔离」，引擎只管「转换一件事」，质检只读产物，`view.py` 只做「结论 → 人看的字」。
+
+**展示口径只有一份**：页数 `22/22 !`、表格 `源/产物`、一致率百分比、CJK 定宽对齐统统在
+`view.py`。CLI 与 GUI 各写一遍曾导致同一份结果在两处显示不同（改一处忘一处），
+所以任何新的显示规则都加在这里，前端只调用。
 
 ### 2.1 目录结构
 
@@ -467,11 +471,12 @@ docconv/
 ├── README.md                  # 使用者向：怎么装、怎么跑（M4 产出）
 ├── requirements.txt
 ├── config.toml
-├── pyproject.toml             # 可选，包名 docconv
+├── pyproject.toml             # 元数据真源：动态版本、依赖、入口点、pytest / ruff 配置
 ├── docconv.bat                # 双击入口：激活 .venv 后调 cli
 ├── src/docconv/
 │   ├── __init__.py
 │   ├── cli.py                 # 参数解析、退出码（薄壳：规划/执行/出报告全部转给 session）
+│   ├── view.py                # ★ JobResult → 展示文本：CLI 与 GUI 共用的唯一一份口径
 │   ├── session.py             # ★ CLI 与 GUI 共用的唯一路径：Plan / build_plan / execute / finalize
 │   ├── pipeline.py            # 调度、失败隔离、进度、停止检查点
 │   ├── pool.py                # 多 worker 子进程并行、优雅收尾、取消
@@ -834,16 +839,16 @@ docconv batch   <SRC...> [-o OUT] [--recursive] [--flat] [--workers N] [--dry-ru
 
 ```toml
 [output]
-dir = "out"
-keep_structure = true
-on_conflict = "suffix"        # suffix | fail —— 不提供 overwrite
+dir = "out"                   # 相对路径按当前工作目录解析（绿色版 = 程序目录）
+keep_structure = true         # false 等价于命令行 --flat
+on_conflict = "suffix"        # suffix：追加 _1/_2；fail：重名记 skipped/name_conflict
 
 [engine]
 docx2pdf = "auto"             # auto | word | wps
 pdf2docx = "pdf2docx"         # pdf2docx | docling
 workers = 1                   # 1 = 单进程复用实例；>1 = 多进程，建议 2-4
 timeout_s = 120               # 单文件超时，超时重建实例并记 convert 阶段失败
-allow_virtual_printer = true  # 仅作 ExportAsFixedFormat 失败后的降级（ADR-011）
+allow_virtual_printer = true  # **保留键**：ADR-011 的打印降级尚未实现，写进配置会告警并忽略
 
 [qc]
 enabled = true
@@ -853,13 +858,29 @@ pdf2docx_table_count_min = 0.90
 pdf2docx_table_shape_min = 0.85
 
 [fonts]
-report_missing = true
+report_missing = true         # false = 连 FontNames 都不枚举（省掉每批 0.5 s 的往返）
 
 [log]
 level = "info"
 ```
 
 CLI 参数覆盖 config，config 覆盖内置默认。**三层顺序固定，不得反过来。**
+
+### 6.1 加载规则（读不到不算错，写错了才算）
+
+1. `--config <path>` → 读它；**文件不存在直接报错**（退出码 2），不静默退回默认值。
+2. 没给 `--config` → 读当前目录的 `config.toml`（绿色版的 `docconv.bat` 先 `cd /d "%~dp0"`，
+   落点就是程序目录；GUI 与 CLI 用同一条规则）。文件不存在是正常的，全部走内置默认。
+3. 未知键、非法取值、写在 `[section]` 之外的键、非法 TOML → 一律报错退出。
+   拼错一个键却以为配置生效，比拒绝启动糟得多。
+4. GUI 遇到配置错误**不阻塞启动**：退回内置默认值，把原因写进状态行与 tooltip、
+   完整信息进 `gui.log`（pythonw 没有控制台，崩掉就只剩「双击没反应」）。
+
+### 6.2 两项界面侧约定（配置里写了也不生效，属于 ADR-017 的产品决策）
+
+- `[qc] enabled`：GUI 恒开质检（这个工具的价值就在数字上，不给人手滑关掉的机会）；
+  CLI 仍然读它，`--no-qc` 也仍然有效。
+- `[engine] workers`：GUI 按文件数与核数自动决定并行度，不读该键；CLI 读它。
 
 ---
 
@@ -1054,3 +1075,5 @@ PySide6-Essentials==6.12.1   # M5 GUI：只装 Essentials，完整 PySide6 多�
 - 新增/修改架构决策 → 先在 §1 增补 ADR，再改代码。
 - 改指标口径 → 必须同步更新 `tests/golden/*/expected.json` 并在 `task.md` 记一条回归任务。
 - 禁止在代码里出现未在 ADR 中说明的引擎切换逻辑。
+- 提交前必须 `ruff check .` 与 `pytest` 全绿（CI 的 `test` job 依次跑这两步）；
+  版本号只改 `src/docconv/__init__.py`，`tools/*.rc` 与安装器的数字由 `tests/test_packaging.py` 校验。

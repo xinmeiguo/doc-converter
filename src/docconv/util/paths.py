@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
 log = logging.getLogger(__name__)
 
@@ -170,29 +170,41 @@ def plan_dst(
     suffix: str,
     flat: bool = False,
     taken: set[Path] | None = None,
+    fail_on_conflict: bool = False,
 ) -> tuple[Path, bool]:
     """输出路径：默认保持相对结构；`flat` 展平。
 
     冲突策略 ADR-007：追加 `_1`、`_2`，**从不覆盖**。返回 `(dst, 是否改名)`。
     `taken` 是本批已占用的目标集合——同批重名必须算冲突，不能只看磁盘。
+    `fail_on_conflict=True` 时改名这一步也省掉，原样报冲突，由调用方记成跳过。
     """
     rel = Path(src.stem + suffix) if flat else relative_of(src, root).with_suffix(suffix)
-    return reserve(out_dir / rel, taken)
+    return reserve(out_dir / rel, taken, fail_on_conflict=fail_on_conflict)
 
 
-def reserve(dst: Path, taken: set[Path] | None = None) -> tuple[Path, bool]:
-    """为 `dst` 找一个未被占用（磁盘 + 内存）的路径。"""
+def reserve(
+    dst: Path, taken: set[Path] | None = None, *, fail_on_conflict: bool = False
+) -> tuple[Path, bool]:
+    """为 `dst` 找一个未被占用（磁盘 + 内存）的路径。
+
+    `fail_on_conflict=True`（对应 `on_conflict = "fail"`）时**不改名、也不占位**：
+    原样返回 `(dst, True)`，交给调用方把这份输入记成 `skipped/name_conflict`。
+    宁可少转一份并说清楚，也不悄悄改掉用户预期的产物名（ADR-007）。
+    """
     if taken is None:
         taken = set()
-    cand = dst
-    collided = False
-    i = 0
-    while cand.exists() or cand in taken:
-        i += 1
-        cand = dst.with_name(f"{dst.stem}_{i}{dst.suffix}")
-        collided = True
-    taken.add(cand)
-    return cand, collided
+    if dst.exists() or dst in taken:
+        if fail_on_conflict:
+            return dst, True
+        i = 0
+        cand = dst
+        while cand.exists() or cand in taken:
+            i += 1
+            cand = dst.with_name(f"{dst.stem}_{i}{dst.suffix}")
+        taken.add(cand)
+        return cand, True
+    taken.add(dst)
+    return dst, False
 
 
 def next_available(dst: Path) -> Path:

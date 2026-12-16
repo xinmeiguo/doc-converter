@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
-import win32com.client.dynamic  # noqa: E402
+import win32com.client.dynamic
 
 WORD_CLSID = "{000209FF-0000-0000-C000-000000000046}"
 

@@ -29,7 +29,7 @@ def find_windows(pid: int) -> list[tuple[int, int, int, int, int, str]]:
     """返回该进程的可见顶层窗口：[(hwnd, left, top, right, bottom, title)]。"""
     found: list[tuple[int, int, int, int, int, str]] = []
 
-    def cb(hwnd, _lparam):  # noqa: ANN001
+    def cb(hwnd, _lparam):
         if not _user32.IsWindowVisible(hwnd):
             return True
         owner = wintypes.DWORD()
@@ -110,7 +110,10 @@ def main() -> int:
 
     dt = time.perf_counter() - t0
     hwnd, left, top, right, bottom, title = win
-    print(f"  [成功] 窗口出现：{dt:.2f}s  hwnd=0x{hwnd:X} 标题={title!r} 区域=({left},{top})-({right},{bottom})")
+    print(
+        f"  [成功] 窗口出现：{dt:.2f}s  hwnd=0x{hwnd:X} 标题={title!r} "
+        f"区域=({left},{top})-({right},{bottom})"
+    )
 
     # 临时置顶再截图：桌面上常驻的其它窗口（例如 Siemens Teamcenter 登录框）会盖住
     # 采样区，拿到的是别人的画面。置顶只影响这一个进程、截图后立即撤销，不碰用户桌面。

@@ -20,12 +20,19 @@ from . import com_word as cw
 log = logging.getLogger(__name__)
 
 
-def preflight_fonts(app, info: cw.EngineInfo, src: Path) -> list[str]:
+def preflight_fonts(
+    app, info: cw.EngineInfo, src: Path, report_missing: bool = True
+) -> list[str]:
     """转换前字体预检（ADR-010 修订）。返回警告码列表。
 
     只报「FontNames 里完全没有」的字体；「在册但实际未用上」由质检阶段用 PDF span 佐证。
     `info` 用于给字体列表做缓存键——1532 项逐项取一次要 0.5 s，批量里不能每个文件都付。
+
+    `report_missing=False` 对应 `[fonts] report_missing = false`：**整段跳过**，
+    连 FontNames 都不枚举（那 0.5 s 才是这个开关的主要收益）。
     """
+    if not report_missing:
+        return []
     declared = fonts.collect_declared_fonts(src)
     if not declared:
         return []
@@ -106,6 +113,7 @@ def convert(
     job: Job,
     update_fields: bool = True,
     qc: bool = True,
+    report_missing_fonts: bool = True,
 ) -> JobResult:
     """在 EngineSession 的 worker 线程里执行。异常交给上层（pipeline）判阶段。"""
     t0 = time.perf_counter()
@@ -113,7 +121,7 @@ def convert(
     warnings = result.warnings
 
     # 0) 字体预检：必须在 open 之前也能做（只读 docx 包），放最前面省一次 Word 往返的开销
-    for w in preflight_fonts(app, info, job.src):
+    for w in preflight_fonts(app, info, job.src, report_missing_fonts):
         result.add_warning(w)
 
     # WPS 达不到 G1 的 99.5%（§9.9），必须显式标注，不得悄悄降低交付标准
@@ -133,7 +141,7 @@ def convert(
                 AddToRecentFiles=False,
                 Visible=False,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise _StageError(Stage.OPEN, exc) from exc
 
         # 立刻验一次代理是否可用。并发/Word 状态异常时 Open 可能返回一个坏了的结果，
@@ -142,7 +150,7 @@ def convert(
         # 一次 `Name` 往返约 2 ms，换「失败点如实落在 open」很值。
         try:
             _ = doc.Name
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise _StageError(Stage.OPEN, exc) from exc
 
         # 2) 域更新 + 页数
@@ -158,7 +166,7 @@ def convert(
         # 3) 导出
         try:
             _export(app, doc, job.dst, info.kind)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise _StageError(Stage.CONVERT, exc) from exc
     except _StageError as err:
         result.fail(err.stage, err.cause)

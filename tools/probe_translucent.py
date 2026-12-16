@@ -28,8 +28,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from PIL import Image, ImageDraw, ImageGrab  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PIL import Image, ImageDraw, ImageGrab
+from PySide6.QtWidgets import QApplication
 
 SPI_SETDESKWALLPAPER = 20
 SPIF_UPDATEINIFILE, SPIF_SENDCHANGE = 0x01, 0x02
@@ -90,7 +90,7 @@ def _sample(tag: str, shot: Image.Image, box: tuple[int, int, int, int]) -> dict
     half = crop.width // 2
     left = _mean(crop.crop((0, 0, half, crop.height)))
     right = _mean(crop.crop((half, 0, crop.width, crop.height)))
-    diff = max(abs(a - b) for a, b in zip(left, right))
+    diff = max(abs(a - b) for a, b in zip(left, right, strict=True))
     print(f"  {tag:<18} 左={left}  右={right}  左右最大差={diff}")
     return {"left": left, "right": right, "diff": diff}
 

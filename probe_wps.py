@@ -89,7 +89,8 @@ def main() -> int:
     time.sleep(0.5)
     if OUT.exists():
         d = fitz.open(OUT)
-        print(f"PDF 页数={d.page_count} 体积={OUT.stat().st_size} 文本长度={len(''.join(p.get_text() for p in d))}")
+        text_len = len("".join(p.get_text() for p in d))
+        print(f"PDF 页数={d.page_count} 体积={OUT.stat().st_size} 文本长度={text_len}")
         d.close()
     else:
         print("PDF 未生成")

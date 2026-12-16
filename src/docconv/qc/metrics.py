@@ -19,6 +19,7 @@ from docx import Document
 from docx.oxml.ns import qn
 
 from ..config import Config
+from ..models import JobKind
 from . import text as qtext
 
 log = logging.getLogger(__name__)
@@ -101,11 +102,14 @@ def shape_ratio_of(src: list[tuple[int, int]], dst: list[tuple[int, int]]) -> fl
         return 1.0
     if not src or not dst:
         return 0.0
-    matched = sum(1 for a, b in zip(src, dst) if a == b)
+    # 两侧长度可以不同（分母取较大值），所以这里刻意不做 strict 校验
+    matched = sum(1 for a, b in zip(src, dst, strict=False) if a == b)
     return matched / max(len(src), len(dst))
 
 
-def docx2pdf_metrics(src: Path, dst: Path, pages_src: int | None = None) -> dict[str, float | int | bool | None]:
+def docx2pdf_metrics(
+    src: Path, dst: Path, pages_src: int | None = None
+) -> dict[str, float | int | bool | None]:
     """§7.1：页数、文本、表格形状。
 
     `pages_src` 由引擎从 Word 侧拿到（`ComputeStatistics(2)`），这里不猜；
@@ -184,13 +188,14 @@ def pdf2docx_metrics(src: Path, dst: Path) -> dict[str, float | int | bool]:
 
 
 # ---------------------------------------------------------------- 判定
-def evaluate(kind: str, metrics: dict, cfg: Config) -> list[str]:
+def evaluate(kind: JobKind | str, metrics: dict, cfg: Config) -> list[str]:
     """把指标变成警告码。**只产警告，不改 status**——是否合格由回归/使用者判断。
 
     阈值来自 config（§6），不在这里写死数字，否则改阈值要改代码。
     """
+    kind = JobKind(kind)  # 对外容忍字符串（老调用方），对内按枚举分支
     warns: list[str] = []
-    if kind == "docx2pdf":
+    if kind is JobKind.DOCX2PDF:
         if metrics.get("pages_match") is False:
             warns.append("pages_mismatch")
         ratio = metrics.get("text_ratio")
@@ -208,7 +213,7 @@ def evaluate(kind: str, metrics: dict, cfg: Config) -> list[str]:
                 f"table_count_differs: {metrics['table_count_src']}/{metrics['table_count_pdf']}"
                 "（PDF 侧碎片化，形状指标不参与判定）"
             )
-    elif kind == "pdf2docx":
+    elif kind is JobKind.PDF2DOCX:
         lost = metrics.get("lost_chars")
         if isinstance(lost, int) and lost > 0:
             warns.append(f"text_loss: {lost} chars")

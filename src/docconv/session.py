@@ -11,9 +11,9 @@ GUI 不做二次规划，只订阅这里产出的 `JobResult` 流。
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from .config import Config
 from .models import Job, JobKind, JobResult, Status
@@ -96,8 +96,12 @@ def build_plan(
 
     taken: set[Path] = set()  # 本批已占用的目标，防止同批重名互相覆盖
     jobs: list[Job] = []
+    conflicts: list[JobResult] = []  # on_conflict = "fail" 挡下的输入，也要进报告
+    fail_on_conflict = cfg.on_conflict == "fail"
     for f in files:
         is_docx = f.suffix.lower() in upaths.DOCX_SUFFIXES
+        kind = JobKind.DOCX2PDF if is_docx else JobKind.PDF2DOCX
+        rel = upaths.relative_of(f, root)
         dst, collided = upaths.plan_dst(
             f,
             root,
@@ -105,17 +109,35 @@ def build_plan(
             ".pdf" if is_docx else ".docx",
             flat=cfg.flat,
             taken=taken,
+            fail_on_conflict=fail_on_conflict,
         )
+        if collided and fail_on_conflict:
+            # `on_conflict = "fail"`：重名既不覆盖也不改名。这是**策略挡下的**，
+            # 不是文件有问题，所以记 skipped + `name_conflict`，并说清楚怎么解决。
+            blocked = JobResult(
+                job=Job(src=f, dst=dst, kind=kind, rel=rel, collision=True),
+                status=Status.SKIPPED,
+                reason="name_conflict",
+            )
+            blocked.error_message = (
+                f"目标已存在：{dst}。on_conflict=fail 要求不覆盖也不改名；"
+                "请换输出目录，或先处理掉同名产物"
+            )
+            conflicts.append(blocked)
+            continue
         jobs.append(
             Job(
                 src=f,
                 dst=dst,
-                kind=JobKind.DOCX2PDF if is_docx else JobKind.PDF2DOCX,
-                rel=upaths.relative_of(f, root),
+                kind=kind,
+                rel=rel,
                 collision=collided,
             )
         )
-    return Plan(jobs=jobs, skipped=[skip_result(s, root, out_dir) for s in skips])
+    return Plan(
+        jobs=jobs,
+        skipped=[skip_result(s, root, out_dir) for s in skips] + conflicts,
+    )
 
 
 def attach_lock_warnings(results: list[JobResult]) -> None:
@@ -156,8 +178,8 @@ def execute(
     from . import pipeline  # 延迟导入：见模块顶部说明
 
     results: list[JobResult] = list(plan.skipped)
-    for kind in ("docx2pdf", "pdf2docx"):
-        group = [j for j in plan.jobs if str(j.kind) == kind]
+    for kind in (JobKind.DOCX2PDF, JobKind.PDF2DOCX):
+        group = [j for j in plan.jobs if j.kind is kind]
         if not group:
             continue
         results.extend(
@@ -181,5 +203,5 @@ def finalize(plan: Plan, results: list[JobResult], cfg: Config) -> tuple[Path, P
 
     order = {src: i for i, src in enumerate(plan.ordered_srcs())}
     results.sort(key=lambda r: order.get(r.job.src, len(order)))
-    json_path, csv_path = qc_report.write_reports(results, Path(cfg.out_dir))
-    return json_path, csv_path, qc_report.summarize(results)
+    json_path, csv_path = qc_report.write_reports(results, Path(cfg.out_dir), text_min=cfg.text_min)
+    return json_path, csv_path, qc_report.summarize(results, text_min=cfg.text_min)

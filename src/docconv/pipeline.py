@@ -11,12 +11,12 @@
 from __future__ import annotations
 
 import logging
-from typing import Callable, Iterable
+from collections.abc import Callable, Iterable
 
 from .config import Config
 from .engines import com_word, docx2pdf
 from .engines import pdf2docx as pdf_rebuild
-from .models import Job, JobResult, Stage, Status
+from .models import Job, JobKind, JobResult, Stage, Status
 from .qc import metrics as qc_metrics
 
 log = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ def _stopping(should_stop: Callable[[], bool] | None) -> bool:
         return False
     try:
         return bool(should_stop())
-    except Exception:  # noqa: BLE001  停止回调自身出错不该拖垮批处理
+    except Exception:  # 停止回调自身出错不该拖垮批处理
         log.exception("停止回调异常，按继续处理")
         return False
 
@@ -51,7 +51,14 @@ def _stopping(should_stop: Callable[[], bool] | None) -> bool:
 def _convert_once(session: com_word.EngineSession, job: Job, cfg: Config, last_kind: str | None) -> JobResult:
     """跑一个文件，把调用层异常收敛成结果。**重试不在这里做**，留给调用方判断。"""
     try:
-        return session.call(docx2pdf.convert, session.info, job, cfg.update_fields, cfg.qc_enabled)
+        return session.call(
+            docx2pdf.convert,
+            session.info,
+            job,
+            cfg.update_fields,
+            cfg.qc_enabled,
+            cfg.font_report_missing,
+        )
     except com_word.EngineTimeout as exc:
         session.abort("单文件超时")
         return JobResult(job=job, status=Status.FAILED, engine_used=last_kind).fail(Stage.CONVERT, exc)
@@ -126,7 +133,10 @@ def run_to_pdf(
                     emit(JobResult(job=job, status=Status.FAILED, engine_used=last_kind,
                                    reason="engine_unavailable").fail(Stage.PROBE, exc))
                     for rest_job in jobs[idx + 1 :]:
-                        results.append(
+                        # 必须走 emit 而不是 results.append：前端（GUI/控制台）只订阅
+                        # on_result。直接塞进 results 会让这些行永远停在「等待」，
+                        # 报告里有它们、界面上却没有结论——两边对不上正是最坏的那种不一致。
+                        emit(
                             JobResult(job=rest_job, status=Status.FAILED, engine_used=last_kind,
                                       reason="engine_unavailable").fail(Stage.PROBE, exc)
                         )
@@ -154,7 +164,7 @@ def run_to_pdf(
                 except com_word.EngineError as exc:
                     result.fail(Stage.CONVERT, exc)
 
-            _apply_verdict(result, "docx2pdf", cfg)
+            _apply_verdict(result, JobKind.DOCX2PDF, cfg)
             emit(result)
 
             # 中毒检测：open 阶段连续失败说明实例状态已坏，重建才能继续
@@ -205,12 +215,12 @@ def run_to_docx(
                 verify=cfg.qc_enabled,
                 border_tolerance=cfg.pdf2docx_border_tolerance,
             )
-        except Exception as exc:  # noqa: BLE001  单文件失败不拖垮整批
+        except Exception as exc:  # 单文件失败不拖垮整批
             log.exception("PDF→DOCX 失败：%s", job.src.name)
             result = JobResult(
                 job=job, status=Status.FAILED, engine_used=cfg.engine_pdf2docx
             ).fail(Stage.CONVERT, exc)
-        _apply_verdict(result, "pdf2docx", cfg)
+        _apply_verdict(result, JobKind.PDF2DOCX, cfg)
         results.append(result)
         if on_result:
             on_result(result)
@@ -218,31 +228,34 @@ def run_to_docx(
 
 
 def run(
-    kind: str,
+    kind: JobKind | str,
     jobs: list[Job],
     cfg: Config,
     on_result: Callable[[JobResult], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
     on_engine: Callable[[str], None] | None = None,
 ) -> list[JobResult]:
-    """按 `cfg.workers` 选调度路径。`kind` 用 JobKind 的字符串值（"docx2pdf" / "pdf2docx"）。
+    """按 `cfg.workers` 选调度路径。
 
     分片并行只在「文件数 ≥ 进程数」时才划算：N 个文件切成 4 片，每片仍要付一次冷启动，
     30 s 的文档摊到 4 个 Word 上反而更慢。故 `n = min(workers, len(jobs))`。
     """
+    # 允许传字符串：老的探针脚本与外部调用还在用 "docx2pdf" 这种写法。
+    # 内部一律按枚举比较（`is`），避免拼写错误悄悄走到另一条分支。
+    kind = JobKind(kind)
     if not jobs:
         return []
     if cfg.workers <= 1 or len(jobs) == 1:
-        if kind == "docx2pdf":
+        if kind is JobKind.DOCX2PDF:
             return run_to_pdf(jobs, cfg, on_result, should_stop, on_engine)
         return run_to_docx(jobs, cfg, on_result, should_stop)
 
     from . import pool
 
-    return pool.run_parallel(kind, jobs, cfg, on_result, should_stop)
+    return pool.run_parallel(kind, jobs, cfg, on_result, should_stop, on_engine)
 
 
-def _apply_verdict(result: JobResult, kind: str, cfg: Config) -> None:
+def _apply_verdict(result: JobResult, kind: JobKind, cfg: Config) -> None:
     """把指标翻译成警告码。**阈值判定只在这里做一次**，引擎与 qc 都不重复。
 
     失败的/跳过的结果没有完整指标，也无需判定；`--no-qc` 时同样跳过。

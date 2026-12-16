@@ -23,23 +23,23 @@ def mark(label: str) -> None:
 
 mark("解释器就绪（含 docconv 包引导）")
 
-import docconv  # noqa: E402,F401
+import docconv  # noqa: F401
 
 mark("import docconv")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication
 
 mark("import PySide6.QtWidgets")
 
-from docconv.gui import theme  # noqa: E402
+from docconv.gui import theme
 
 mark("import docconv.gui.theme")
 
-from docconv.gui.window import MainWindow  # noqa: E402
+from docconv.gui.window import MainWindow
 
 mark("import docconv.gui.window（含 session→pipeline→engines）")
 
-app = QApplication(sys.argv)  # noqa: E402
+app = QApplication(sys.argv)
 app.setStyle("Fusion")
 app.setStyleSheet(theme.QSS)
 mark("QApplication + QSS")
@@ -54,7 +54,7 @@ w.grab()
 mark("show + 两轮 processEvents + grab（首帧）")
 
 # 再确认一下重量级依赖各自的导入代价
-import cv2  # noqa: E402
+import cv2  # noqa: F401 —— 本文件就是用来量 import 代价的，这个「未使用」是刻意的
 
 mark("import cv2（若前面已由 pipeline 拉入，这里应接近 0）")
 

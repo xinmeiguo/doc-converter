@@ -6,8 +6,10 @@ Segoe Fluent Icons 在精简版 Windows 上可能缺失，缺了就是四个方�
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
+from typing import ClassVar
+
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -223,7 +225,7 @@ class SectionHeader(QWidget):
 class StatusDelegate(QStyledItemDelegate):
     """状态列：彩色圆点 + 文字。原生文字在深色表格里区分度太低。"""
 
-    COLORS = {
+    COLORS: ClassVar[dict[str, tuple[str, str]]] = {
         "ok": (theme.OK, "成功"),
         "failed": (theme.FAIL, "失败"),
         "skipped": (theme.SKIP, "跳过"),

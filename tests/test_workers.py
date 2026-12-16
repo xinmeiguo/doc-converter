@@ -113,7 +113,7 @@ def test_single_worker_never_spawns(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     """`--workers 1` 必须仍走单进程复用：一旦起进程池，每文件都要重新付一次启动成本。"""
     from docconv import pipeline
 
-    def boom(*_a, **_k):  # noqa: ANN002, ANN003
+    def boom(*_a, **_k):
         pytest.fail("workers=1 不应进入多进程路径")
 
     monkeypatch.setattr(pool, "run_parallel", boom)
@@ -122,5 +122,7 @@ def test_single_worker_never_spawns(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     cfg.workers = 1
     cfg.out_dir = tmp_path / "out"
     calls: list = []
-    results = pipeline.run("pdf2docx", _jobs(paths, tmp_path / "out"), cfg, on_result=calls.append)
+    results = pipeline.run(
+        JobKind.PDF2DOCX, _jobs(paths, tmp_path / "out"), cfg, on_result=calls.append
+    )
     assert len(results) == 2 and len(calls) == 2

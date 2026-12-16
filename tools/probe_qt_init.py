@@ -25,8 +25,8 @@ def mark(label: str) -> None:
 
 mark("解释器就绪")
 
-from PySide6.QtCore import QLibraryInfo  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QLibraryInfo
+from PySide6.QtWidgets import QApplication
 
 mark("import PySide6")
 
@@ -48,13 +48,13 @@ for p in app.libraryPaths():
 app.setStyle("Fusion")
 mark('setStyle("Fusion")')
 
-from docconv.gui import theme  # noqa: E402
+from docconv.gui import theme
 
 app.setStyleSheet(theme.QSS)
 mark(f"setStyleSheet（{len(theme.QSS)} 字符）")
 
 # 字体库：QApplication 之后才可用，单独计时看是否被算进了上一步
-from PySide6.QtGui import QFontDatabase  # noqa: E402
+from PySide6.QtGui import QFontDatabase
 
 families = QFontDatabase.families()
 mark(f"QFontDatabase.families() → {len(families)} 项")

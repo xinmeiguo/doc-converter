@@ -156,9 +156,7 @@ def draw_text_lines(d, N: int, x0: int, x1: int, band_top: int, y0: int) -> None
     pad = int(N * 0.036)
     lx0, lx1 = x0 + pad, x1 - pad
     span = band_top - y0
-    for i, (ratio, wr, alpha) in enumerate(
-        ((0.28, 0.92, 255), (0.44, 1.00, 255), (0.60, 0.62, 200))
-    ):
+    for ratio, wr, alpha in ((0.28, 0.92, 255), (0.44, 1.00, 255), (0.60, 0.62, 200)):
         ly = int(y0 + span * ratio)
         ln = int((lx1 - lx0) * wr)
         d.rounded_rectangle(

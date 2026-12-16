@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import os
 import sys
-import unicodedata
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
+# 正常路径由 pyproject 的 `pythonpath = ["src"]` 注入；这行是给
+# `pytest --rootdir=. tests/xxx.py` 之类绕过配置的调用兜底。
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
@@ -75,23 +76,22 @@ def deviations(request: pytest.FixtureRequest) -> list[list[str]]:
     return request.config._docconv_deviations  # type: ignore[attr-defined]
 
 
-def _w(text: str) -> int:
-    return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in text)
-
-
-def _pad(text: str, width: int) -> str:
-    return text + " " * max(0, width - _w(text))
-
-
 def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:
+    from docconv import view  # 延迟导入：上面的 sys.path 兜底必须先执行
+
     rows: list[list[str]] = getattr(config, "_docconv_deviations", [])
     terminalreporter.write_sep("=", "实际值 vs expected.json")
     if not rows:
         terminalreporter.write_line("无偏差：全部指标与黄金样本一致。")
         return
-    widths = [max(_w(r[i]) for r in rows) for i in range(4)]
-    widths = [max(w, _w(h)) for w, h in zip(widths, ("用例", "指标", "期望", "实际"))]
-    terminalreporter.write_line("  ".join(_pad(h, w) for h, w in zip(("用例", "指标", "期望", "实际"), widths)))
+    headers = ("用例", "指标", "期望", "实际")
+    widths = [max(view.display_width(r[i]) for r in rows) for i in range(4)]
+    widths = [max(w, view.display_width(h)) for w, h in zip(widths, headers, strict=True)]
+    terminalreporter.write_line(
+        "  ".join(view.pad(h, w) for h, w in zip(headers, widths, strict=True))
+    )
     terminalreporter.write_line("  ".join("-" * w for w in widths))
     for r in rows:
-        terminalreporter.write_line("  ".join(_pad(c, w) for c, w in zip(r, widths)))
+        terminalreporter.write_line(
+            "  ".join(view.pad(c, w) for c, w in zip(r, widths, strict=True))
+        )

@@ -43,7 +43,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
 import subprocess
 import sys
@@ -82,7 +81,7 @@ def _rmtree(path: Path) -> None:
     try:
         path.rename(backup)
         print(f"    旧目录已挪到 {backup.name}")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise SystemExit(f"旧目录既删不掉也挪不开，请手动清理：{path}\n{exc}") from exc
 
 
@@ -331,11 +330,12 @@ exit /b 0
 
 CONFIG_TOML = """# docconv 配置（design.md §6）。删掉某一段即用内置默认值。
 # 命令行参数优先级高于本文件。
+# 本文件放在程序目录，启动时自动读取；写错会直接报错，不会静默退回默认值。
 
 [output]
-dir = "out"              # 相对路径按「源文件所在目录」解析
+dir = "out"              # 相对路径按当前工作目录解析（绿色版即程序目录）
 keep_structure = true    # 保持输入的子目录结构
-on_conflict = "suffix"   # suffix：重名加序号；fail：重名即跳过
+on_conflict = "suffix"   # suffix：重名加序号；fail：重名即跳过（记 name_conflict）
 
 [engine]
 docx2pdf = "auto"        # auto | word | wps

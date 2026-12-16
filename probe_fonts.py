@@ -20,7 +20,7 @@ from docx.oxml.ns import qn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
-from docconv.engines.com_word import word_app  # noqa: E402
+from docconv.engines.com_word import word_app
 
 ROOT = Path(__file__).resolve().parent
 SAMPLE = ROOT / "samples" / "font_probe.docx"
@@ -189,7 +189,7 @@ def main() -> int:
     print(f"\n[pdf] {page_count} 页 | 嵌入字体 {len(embedded)} 个：{sorted(embedded)}")
     print(f"[pdf] Type3（栅格化）字体：{sorted(type3) or '无'}")
 
-    print(f"\n=== 逐字体结论 ===")
+    print("\n=== 逐字体结论 ===")
     rows = []
     missing, substituted, ok = [], [], []
     # 中文字体声明名 -> PDF 里的 PostScript 名。质检逻辑必须内置这张表（§7 已知坑）。
@@ -215,7 +215,8 @@ def main() -> int:
         "garamond": {"garamond", "garamond-bold"},
         "minion pro": {"minionpro", "minionpro-regular"},
     }
-    norm = lambda s: s.lower().replace(" ", "").replace("-", "")
+    def norm(s: str) -> str:
+        return s.lower().replace(" ", "").replace("-", "")
 
     for name, expect in CASES:
         v = verdict[name]
@@ -251,7 +252,7 @@ def main() -> int:
         "",
         f"- 引擎：{info.kind} v{info.version}（`{info.path}`）",
         f"- 样本：`samples/font_probe.docx`（{len(declared)} 种字体，西文统一 {LATIN}，中文走 eastAsia）",
-        f"- 产物：`samples/font_probe.pdf`",
+        "- 产物：`samples/font_probe.pdf`",
         f"- Word `FontNames` 总数：{len(installed)}",
         "",
         "| 字体 | 预期 | Word 判定 | PDF 实际字体 | 结论 |",
@@ -263,7 +264,8 @@ def main() -> int:
         "",
         f"**缺失清单（{len(missing)} 个）**：" + ("、".join(missing) if missing else "无"),
         "",
-        f"**Type3 栅格化**：{'、'.join(sorted(type3)) if type3 else '**无**（`BitmapMissingFonts=True` 未产生位图字体）'}",
+        "**Type3 栅格化**："
+        + ("、".join(sorted(type3)) if type3 else "**无**（`BitmapMissingFonts=True` 未产生位图字体）"),
         "",
         "## 关键结论",
         "",

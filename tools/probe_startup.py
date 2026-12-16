@@ -18,7 +18,6 @@ from __future__ import annotations
 import argparse
 import statistics
 import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -69,7 +68,10 @@ def one_run(cmd: list[str], cwd: Path, env: dict | None = None) -> tuple[float, 
 def summarize(name: str, samples: list[float], unit: str = "s") -> dict:
     first, rest = samples[0], samples[1:]
     med = statistics.median(rest) if rest else first
-    print(f"  {name:<34} 首次 {first:.3f}{unit}   热中位 {med:.3f}{unit}   波动 {max(rest) - min(rest):.3f}{unit}")
+    jitter = max(rest) - min(rest)
+    print(
+        f"  {name:<34} 首次 {first:.3f}{unit}   热中位 {med:.3f}{unit}   波动 {jitter:.3f}{unit}"
+    )
     return {"name": name, "first": first, "median": med, "all": samples}
 
 

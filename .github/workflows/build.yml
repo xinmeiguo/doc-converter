@@ -38,6 +38,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
 
+      - name: 静态检查
+        run: ruff check .
+
       - name: pytest
         run: pytest -q --basetemp="${{ runner.temp }}/pytest-tmp"
 

@@ -79,17 +79,16 @@ def _bootstrap_pywin32() -> None:
     roots = [Path(p) for p in sys.path if p]
     # 打包布局是 <root>/lib/pywin32_system32；venv 布局是 site-packages/pywin32_system32。
     # 两种都试，换布局不用改代码。也用 sys.prefix 兜一层（embeddable 的 runtime/ 目录）。
-    candidates = roots + [Path(sys.prefix), Path(sys.prefix) / "Lib" / "site-packages"]
+    candidates = [*roots, Path(sys.prefix), Path(sys.prefix) / "Lib" / "site-packages"]
     seen: set[Path] = set()
     for base in candidates:
         for cand in (base / "pywin32_system32", base.parent / "pywin32_system32"):
             if cand in seen or not cand.is_dir():
                 continue
             seen.add(cand)
-            try:
+            with contextlib.suppress(OSError):
+                # 目录不可访问（权限/已移除）：不因此阻断整个程序
                 os.add_dll_directory(str(cand))
-            except OSError:  # 目录不可访问（权限/已移除）：不因此阻断整个程序
-                pass
 
 
 _ensure_writable_temp()

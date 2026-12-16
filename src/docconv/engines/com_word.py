@@ -19,8 +19,9 @@ import logging
 import queue
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 import pythoncom
 import pywintypes
@@ -55,7 +56,7 @@ class EngineError(RuntimeError):
     """引擎不可用（未安装 / 初始化失败 / 已弃用）。"""
 
 
-class EngineTimeout(EngineError):
+class EngineTimeout(EngineError):  # noqa: N818 —— 调用方按「超时」而不是「引擎错误」分支处理
     """单文件转换超时（default 120s）。"""
 
 
@@ -162,14 +163,14 @@ def new_app(prefer: str = "auto") -> tuple[Any, list[str]]:
     errors: list[str] = []
     try:
         return _instantiate(WORD_CLSID), errors
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         errors.append(f"clsid {WORD_CLSID}: {type(exc).__name__}: {exc}")
         if prefer == "word":
             raise EngineError("CLSID 直连 Word 失败：" + errors[-1]) from exc
 
     try:
         return _instantiate(WPS_PROGID), errors
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         errors.append(f"progid {WPS_PROGID}: {type(exc).__name__}: {exc}")
         raise EngineError("无法启动 Word/WPS COM 实例：" + " | ".join(errors)) from exc
 

@@ -42,6 +42,7 @@ from .. import session
 from ..config import Config
 from ..models import JobKind, JobResult, Status
 from ..session import Plan
+from . import theme
 from .frameless import GlassWindow
 from .model import ResultsModel
 from .widgets import Card, SectionHeader, StatusDelegate, TitleBar
@@ -53,6 +54,20 @@ log = logging.getLogger(__name__)
 FILTER_ALL = "可转换的文件 (*.docx *.docm *.pdf)"
 FILTER_DOCX = "Word 文档 (*.docx *.docm)"
 FILTER_PDF = "PDF (*.pdf)"
+
+
+def load_config() -> tuple[Config, str | None]:
+    """读 config.toml，失败时退回内置默认并返回原因。
+
+    **界面不能因为配置文件写错就打不开**：pythonw 没有控制台，`Config.load` 抛出的
+    ValueError 会让进程静默退出，用户看到的现象是「双击了，没反应」。
+    所以这里把异常收敛成一句提示，由窗口在状态行显示（不弹模态框，见 `MainWindow.__init__`）。
+    """
+    try:
+        return Config.load(), None
+    except (ValueError, OSError) as exc:
+        log.warning("config.toml 不可用，改用内置默认值：%s", exc)
+        return Config(), str(exc)
 
 
 def _dialog_style() -> str:
@@ -74,7 +89,11 @@ class MainWindow(GlassWindow):
         self.setWindowTitle("docconv · 批量文档转换")
         self._fit_to_screen()
 
-        self._cfg = Config.load()
+        # 配置在搭界面之前读（要拿 out_dir 等默认值），但失败提示要等界面搭好再弹
+        self._cfg, self._cfg_error = load_config()
+        # config.toml 里显式写了 [output] dir → 那就是默认输出目录，
+        # 不再按「源文件同级建 out」推算（否则用户配了也白配）
+        self._out_configured = self._cfg.out_dir != Config().out_dir
         self._sources: list[Path] = []
         self._plan: Plan | None = None
         self._thread: QThread | None = None
@@ -84,6 +103,14 @@ class MainWindow(GlassWindow):
 
         self._build_ui()
         self._set_running(False)
+        if self._out_configured:
+            self.out_edit.setPlaceholderText(f"默认（config.toml）：{self._cfg.out_dir}")
+        if self._cfg_error:
+            # 不弹模态框：配置写错是「启动后就能看见」的问题，不值得挡住整个界面——
+            # 而且模态框会让任何无人值守的启动（截图、自动化）直接卡死。
+            self.summary_label.setText("config.toml 未生效，已用内置默认值")
+            self.summary_label.setStyleSheet(f"color: {theme.SKIP};")
+            self.summary_label.setToolTip(f"{self._cfg_error}\n\n修好配置文件后重新打开即可。")
 
     # ------------------------------------------------------------ 布局
     def _fit_to_screen(self) -> None:
@@ -272,7 +299,7 @@ class MainWindow(GlassWindow):
     def _make_cfg(self) -> Config:
         cfg = dataclasses.replace(self._cfg)
         out = self.out_edit.text().strip()
-        cfg.out_dir = Path(out).expanduser() if out else Path("out")
+        cfg.out_dir = Path(out).expanduser() if out else self._cfg.out_dir
         if not cfg.out_dir.is_absolute():
             cfg.out_dir = (Path.cwd() / cfg.out_dir).resolve()
         cfg.qc_enabled = True  # 质检常开：数字是这个工具的价值，不给「手滑关掉」的机会
@@ -288,7 +315,7 @@ class MainWindow(GlassWindow):
         self._sources = [Path(p).resolve() for p in srcs]
         self.src_edit.setText(self._describe())
         self.src_edit.setToolTip("\n".join(str(p) for p in self._sources))
-        if self._sources and not self.out_edit.text().strip():
+        if self._sources and not self.out_edit.text().strip() and not self._out_configured:
             first = self._sources[0]
             base = first if first.is_dir() else first.parent
             self.out_edit.setText(str(base.parent / "out"))
@@ -362,7 +389,7 @@ class MainWindow(GlassWindow):
                 pdf=True,
                 recursive=self.chk_recursive.isChecked(),
             )
-        except Exception as exc:  # noqa: BLE001  扫描失败不该弹 traceback
+        except Exception as exc:  # 扫描失败不该弹 traceback：状态行说清楚就够
             log.exception("扫描失败")
             self._plan = None
             self.model.clear()

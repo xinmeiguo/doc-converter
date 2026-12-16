@@ -17,9 +17,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from ..config import Config
 from ..models import JobKind, JobResult, Status
 
 SCHEMA_VERSION = 1
+
+# 阈值不在本模块写死：默认值取内置配置，真正跑批时由 `session.finalize` 传入实际 cfg。
+# 之前这里硬编码 0.995，改了 config 的 text_min 后报告汇总会跟门禁判定对不上。
+_DEFAULT_TEXT_MIN = Config().text_min
 
 # 固定列：先诊断、后指标。顺序稳定，方便 Excel 里拉透视表
 BASE_COLUMNS = [
@@ -52,7 +57,9 @@ def metric_columns(results: list[JobResult]) -> list[str]:
     return sorted(keys)
 
 
-def write_reports(results: list[JobResult], out_dir: Path) -> tuple[Path, Path]:
+def write_reports(
+    results: list[JobResult], out_dir: Path, *, text_min: float = _DEFAULT_TEXT_MIN
+) -> tuple[Path, Path]:
     """写 `_report.json` 与 `_report.csv`，返回两个路径。"""
     out_dir.mkdir(parents=True, exist_ok=True)
     json_path = out_dir / "_report.json"
@@ -61,7 +68,7 @@ def write_reports(results: list[JobResult], out_dir: Path) -> tuple[Path, Path]:
     payload = {
         "schema_version": SCHEMA_VERSION,
         "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "summary": summarize(results),
+        "summary": summarize(results, text_min=text_min),
         "results": [r.to_dict() for r in results],
     }
     json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -88,7 +95,7 @@ def write_reports(results: list[JobResult], out_dir: Path) -> tuple[Path, Path]:
     return json_path, csv_path
 
 
-def summarize(results: list[JobResult]) -> dict[str, object]:
+def summarize(results: list[JobResult], *, text_min: float = _DEFAULT_TEXT_MIN) -> dict[str, object]:
     """汇总：按状态计数 + 质检失败项计数。控制台与 JSON 共用，避免数字对不上。"""
     ok = sum(1 for r in results if r.status is Status.OK)
     failed = sum(1 for r in results if r.status is Status.FAILED)
@@ -105,7 +112,7 @@ def summarize(results: list[JobResult]) -> dict[str, object]:
             for r in results
             if r.job.kind is JobKind.DOCX2PDF
             and isinstance(r.metrics.get("text_ratio"), float)
-            and r.metrics["text_ratio"] < 0.995
+            and r.metrics["text_ratio"] < text_min
         ),
         "table_shape_mismatch": sum(
             1 for r in results if r.metrics.get("table_shape_gate") is False
@@ -129,9 +136,14 @@ def deviation_rows(
         exp = expected.get(r.job.display)
         if not exp:
             continue
+        tables = (
+            r.metrics.get("tables_src")
+            if "tables_src" in r.metrics
+            else r.metrics.get("table_count_src")
+        )
         actual = {
             "pages": r.metrics.get("pages_pdf"),
-            "tables": r.metrics.get("tables_src") if "tables_src" in r.metrics else r.metrics.get("table_count_src"),
+            "tables": tables,
             "text_ratio": r.metrics.get("text_ratio"),
             "lost_chars": r.metrics.get("lost_chars"),
         }

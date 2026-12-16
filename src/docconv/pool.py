@@ -14,16 +14,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import multiprocessing as mp
 import os
 import queue as _queue
 import signal
 import time
-from typing import Callable
+from collections.abc import Callable
 
 from .config import Config
-from .models import Job, JobResult, Stage, Status
+from .models import Job, JobKind, JobResult, Stage, Status
 from .util import procs
 
 log = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ def shard(jobs: list[Job], n: int) -> list[list[Job]]:
     return [jobs[i::n] for i in range(n)]
 
 
-def _worker(kind: str, wid: int, shard_jobs: list[Job], cfg: Config, out_q) -> None:
+def _worker(kind: JobKind, wid: int, shard_jobs: list[Job], cfg: Config, out_q) -> None:
     """子进程入口。顶层函数——Windows 用 spawn，必须可 pickle。"""
     logging.basicConfig(
         level=logging.DEBUG if cfg.log_level == "debug" else logging.INFO,
@@ -57,10 +58,8 @@ def _worker(kind: str, wid: int, shard_jobs: list[Job], cfg: Config, out_q) -> N
         sig = getattr(signal, name, None)
         if sig is None:
             continue
-        try:
+        with contextlib.suppress(ValueError, OSError):  # 非主线程/无控制台
             signal.signal(sig, signal.default_int_handler)
-        except (ValueError, OSError):  # 非主线程/无控制台
-            pass
     # 本地导入：spawn 的子进程会重新 import 整个包，放函数里能少一次顶层耦合
     from . import pipeline
 
@@ -78,13 +77,20 @@ def _worker(kind: str, wid: int, shard_jobs: list[Job], cfg: Config, out_q) -> N
             log.error("W%d 按测试钩子强制退出（已完成 %d 个）", wid, sent)
             os._exit(70)  # 不走 finally：模拟真正的崩溃，不清理任何东西
 
+    def report_engine(engine_kind: str) -> None:
+        """把「这次是谁在干」回报给父进程（G5：引擎不可静默替换）。
+
+        跨进程只能传可 pickle 的东西，所以回调本身留在父进程，子进程只发一条消息。
+        """
+        out_q.put(("engine", wid, str(engine_kind)))
+
     try:
-        if kind == "docx2pdf":
-            pipeline.run_to_pdf(shard_jobs, cfg, on_result=emit)
+        if kind is JobKind.DOCX2PDF:
+            pipeline.run_to_pdf(shard_jobs, cfg, on_result=emit, on_engine=report_engine)
         else:
             pipeline.run_to_docx(shard_jobs, cfg, on_result=emit)
         out_q.put(("done", wid, sent))
-    except BaseException as exc:  # noqa: BLE001  任何异常都要让父进程知道，不能静默死
+    except BaseException as exc:  # 任何异常都要让父进程知道，不能静默死
         out_q.put(("error", wid, f"{type(exc).__name__}: {exc}"))
         raise
 
@@ -103,11 +109,12 @@ def _terminate(workers: list, graceful: bool = True) -> None:
 
 
 def run_parallel(
-    kind: str,
+    kind: JobKind | str,
     jobs: list[Job],
     cfg: Config,
     on_result: Callable[[JobResult], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
+    on_engine: Callable[[str], None] | None = None,
 ) -> list[JobResult]:
     """分片并行跑完 `jobs`，返回按输入顺序排列的结果。
 
@@ -118,6 +125,7 @@ def run_parallel(
     `should_stop` 由前端提供。多进程下「每个文件前检查」管不到子进程，
     只能在父进程轮询时发现就终止 worker；未上报的文件记 `cancelled` 而非崩溃。
     """
+    kind = JobKind(kind)  # 同 pipeline.run：对外容忍字符串，对内一律枚举
     n = max(1, min(int(cfg.workers), len(jobs)))
     shards = shard(jobs, n)
     ctx = mp.get_context("spawn")
@@ -130,6 +138,7 @@ def run_parallel(
     finished: set[int] = set()
     crashed: dict[int, str] = {}
     cancelled_run = False
+    engine_kinds: set[str] = set()
 
     def handle(msg) -> None:
         tag, wid, payload = msg
@@ -138,13 +147,22 @@ def run_parallel(
             reported.setdefault(wid, set()).add(payload.job.src)
             if on_result:
                 on_result(payload)
+        elif tag == "engine":
+            # 各 worker 各报一次。相同引擎只报一次；真出现不一致（不同 worker 落到
+            # 不同引擎）就合并成 "word+wps" 如实说出来，而不是让最后一次覆盖前面的。
+            if payload not in engine_kinds:
+                engine_kinds.add(str(payload))
+                if on_engine:
+                    on_engine("+".join(sorted(engine_kinds)))
         elif tag == "done":
             finished.add(wid)
             log.info("W%d 完成 %s 个文件", wid, payload)
-        else:  # error
+        elif tag == "error":
             crashed[wid] = str(payload)
             finished.add(wid)
             log.error("W%d 报错退出：%s", wid, payload)
+        else:  # 未知消息：说清楚，不要让队列里出现「没人认识的东西」还继续跑
+            log.warning("W%s 发来未知消息类型：%r", wid, tag)
 
     def drain(timeout: float) -> None:
         """把队列里现有的消息全部收走（timeout 只作用于第一条）。"""

@@ -21,11 +21,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from PIL import Image, ImageDraw, ImageGrab  # noqa: E402
-from PySide6.QtCore import Qt, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa: E402
+from PIL import Image, ImageDraw, ImageGrab
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
-from docconv.gui import mica  # noqa: E402
+from docconv.gui import mica
 
 W, H, X, Y = 820, 520, 380, 260
 SPI_SETDESKWALLPAPER = 20
@@ -144,7 +144,8 @@ def main() -> int:
             print(f"{tag}: 生效={how}")
             print("  窗口内四象限均色：", quads)
             spread = max(max(c) for c in quads) - min(min(c) for c in quads)
-            print(f"  通道极差={spread} → {'有色调分化(材质在采样)' if spread > 24 else '均匀(材质不透明或未生效)'}")
+            hint = "有色调分化(材质在采样)" if spread > 24 else "均匀(材质不透明或未生效)"
+            print(f"  通道极差={spread} → {hint}")
             app.quit()
 
         w = Probe(args.alpha)

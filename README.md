@@ -85,7 +85,11 @@ docconv.exe batch   <输入目录> -o <输出目录>
 | `--recursive` | 递归扫描子目录 |
 | `--flat` | 输出不保持目录结构 |
 | `--no-qc` | 跳过质检指标（更快，但少了质量门禁） |
-| `--config` | 指定配置文件，默认 `./config.toml` |
+| `--config` | 指定配置文件；不给则自动读当前目录的 `config.toml`，缺失就全用内置默认 |
+
+> `config.toml` 放在程序目录（绿色版）/ 当前目录，启动时自动读取——**不需要**显式传 `--config`。
+> 写错（未知键、非法取值、写在 `[section]` 之外）会直接报错并给出键名，不会悄悄退回默认值假装生效。
+> 两个例外属于产品决策，配置里写了也不生效：界面恒开质检；并行度由界面按文件量自动决定。
 
 `batch` 额外支持 `--engine-pdf word|wps` 与 `--engine-docx pdf2docx|docling` 强制指定引擎。
 
@@ -176,6 +180,25 @@ docconv/
 ```
 
 日志：`%LOCALAPPDATA%\docconv\gui.log`（界面启动失败时先看这里）。
+
+---
+
+## 开发（可选）
+
+```bat
+python -m pip install -e ".[dev]"   :: 可编辑安装 + pytest / ruff
+ruff check .                        :: 静态检查（规则配置在 pyproject.toml）
+pytest                              :: 单元与回归用例；没有 Office 的机器上 e2e 自动 skip
+```
+
+`pyproject.toml` 是元数据的唯一真源：
+
+- 版本号取自 `src/docconv/__init__.py` 的 `__version__`，`tools/*.rc` 与安装器里的数字
+  由 `tests/test_packaging.py` 钉住，改一处漏一处会直接测试失败；
+- 依赖清单与 `requirements.txt` 由同一个测试比对（绿色版打包走 requirements.txt，
+  开发安装走 pyproject，两边必须一致）。
+
+不安装也能跑测试：pytest 通过 `pythonpath = ["src"]` 直接吃源码。
 
 ---
 

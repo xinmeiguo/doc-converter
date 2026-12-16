@@ -8,14 +8,15 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import logging
 import signal
 import sys
 import time
-import unicodedata
 from importlib import metadata
 from pathlib import Path
 
+from . import view
 from .config import Config
 from .engines import com_word
 from .models import JobResult, Status
@@ -34,66 +35,32 @@ EXIT_INTERRUPT = 130
 
 
 # ---------------------------------------------------------------- 控制台输出
-def _w(text: str) -> int:
-    """显示宽度：CJK 全角算 2 列，否则表格在中文文件名上必然错位。"""
-    return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in text)
-
-
-def _pad(text: str, width: int) -> str:
-    return text + " " * max(0, width - _w(text))
-
-
 def print_table(headers: list[str], rows: list[list[str]]) -> None:
     """定宽表格（M3 报告与测试输出用；CLI 主流程走流式 COLS 版）。"""
-    widths = [max(_w(h), *(_w(r[i]) for r in rows)) if rows else _w(h) for i, h in enumerate(headers)]
-    print("  ".join(_pad(h, w) for h, w in zip(headers, widths)))
+    widths = [
+        max(view.display_width(h), *(view.display_width(r[i]) for r in rows))
+        if rows
+        else view.display_width(h)
+        for i, h in enumerate(headers)
+    ]
+    print("  ".join(view.pad(h, w) for h, w in zip(headers, widths, strict=True)))
     print("  ".join("-" * w for w in widths))
     for r in rows:
-        print("  ".join(_pad(c, w) for c, w in zip(r, widths)))
+        print("  ".join(view.pad(c, w) for c, w in zip(r, widths, strict=True)))
+
 
 # 流式输出要求「每完成一个立即一行」，无法先扫一遍算宽度，故用固定列宽（超宽截断）。
 COLS = [("状态", 5), ("文件", 40), ("引擎", 8), ("页数", 10), ("表格", 9), ("耗时", 7), ("备注", 52)]
 
 
 def print_header() -> None:
-    print("  ".join(_pad(h, w) for h, w in COLS))
+    print("  ".join(view.pad(h, w) for h, w in COLS))
     print("  ".join("-" * w for _, w in COLS))
-
-
-def _clip(text: str, width: int) -> str:
-    if _w(text) <= width:
-        return text
-    out, used = "", 0
-    for ch in text:
-        cw = 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
-        if used + cw > width - 1:
-            return out + "…"
-        out += ch
-        used += cw
-    return out
 
 
 def _row(result: JobResult, status_text: str | None = None) -> list[str]:
     m = result.metrics
-    pages = "-"
-    if "pages_pdf" in m:
-        pages = str(m["pages_pdf"])
-        if "pages_src" in m:
-            pages = f"{m['pages_pdf']}/{m['pages_src']}"
-            if m.get("pages_match") is False:
-                pages += " !"
-    tables = "-"
-    if "tables_dst" in m:  # PDF→DOCX
-        tables = f"{m.get('tables_src', '-')}/{m['tables_dst']}"
-        if m.get("table_shape_gate") is False:
-            tables += " !"
-    elif "table_count_pdf" in m:  # DOCX→PDF
-        tables = f"{m.get('table_count_src', '-')}/{m['table_count_pdf']}"
-        if m.get("table_shape_gate") is False:
-            tables += " !"
-    status = status_text or {"ok": "OK", "failed": "FAIL", "skipped": "SKIP"}.get(
-        str(result.status), str(result.status)
-    )
+    status = status_text or view.status_text(result)
     note = ""
     if result.error_stage:
         note = f"{result.error_stage}:{result.error_type}"
@@ -105,22 +72,27 @@ def _row(result: JobResult, status_text: str | None = None) -> list[str]:
             note += f"：{result.error_message}"
     elif result.warnings:
         note = "; ".join(result.warnings)
-    duration = "-" if status_text else f"{result.duration_s:.1f}s"
+    duration = "-" if status_text else view.duration_cell(result)
     return [
         status,
-        _clip(result.job.display, COLS[1][1]),
+        view.clip(result.job.display, COLS[1][1]),
         result.engine_used or "-",
-        pages,
-        tables,
+        view.pages_cell(m),
+        view.tables_cell(m),
         duration,
-        _clip(note, COLS[-1][1]),
+        view.clip(note, COLS[-1][1]),
     ]
 
 
 def print_row(result: JobResult, status_text: str | None = None) -> None:
     # flush=True：重定向到日志文件时 stdout 是块缓冲的，不刷就一直看不到进度，
     # 「一行一行出」的承诺只在终端里成立。批量跑半小时时这一点很要命。
-    print("  ".join(_pad(c, w) for c, (_, w) in zip(_row(result, status_text), COLS)), flush=True)
+    print(
+        "  ".join(
+            view.pad(c, w) for c, (_, w) in zip(_row(result, status_text), COLS, strict=True)
+        ),
+        flush=True,
+    )
 
 
 # ---------------------------------------------------------------- doctor
@@ -286,7 +258,10 @@ def _apply_cli_overrides(cfg: Config, args: argparse.Namespace) -> None:
 
 
 def _run_cmd(args: argparse.Namespace, *, docx: bool, pdf: bool) -> int:
-    cfg = Config.load(Path(args.config) if args.config else None)
+    # 不给 --config 时读当前目录的 config.toml（绿色版的 bat 已 cd 到程序目录）。
+    # Config.load 会把「显式指定的文件不存在 / 写错 / 未知键」都变成 ValueError，
+    # 由 main() 统一打成一句可读的错误 + 退出码 2。
+    cfg = Config.load(getattr(args, "config", None))
     _apply_cli_overrides(cfg, args)
 
     plan = _plan(
@@ -325,7 +300,10 @@ def cmd_batch(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------- 参数
 def _add_common(sp: argparse.ArgumentParser, *, workers_hint: str) -> None:
     sp.add_argument("src", nargs="+", help="文件或目录（可多个）")
-    sp.add_argument("--config", help="配置文件路径（默认 ./config.toml）")
+    # default=SUPPRESS：argparse 会用子命令的默认值覆盖父命令已解析的同名参数，
+    # 不加这一条，`docconv --config x.toml to-pdf in` 里的 --config 会被悄悄清成 None
+    # （配置没生效，却没有任何提示）。SUPPRESS 让「没写」时不落值，也就不覆盖。
+    sp.add_argument("--config", default=argparse.SUPPRESS, help="配置文件路径（默认 ./config.toml）")
     sp.add_argument("-o", "--out", help="输出目录（默认 ./out）")
     sp.add_argument("--workers", type=int, help=workers_hint)
     sp.add_argument("--no-qc", action="store_true", help="跳过质检指标（明显更快，少了质量门禁）")
@@ -386,10 +364,9 @@ def _relax_console_encoding() -> None:
     `?`；bat 启动时已 `chcp 65001`，所以正常情况仍是完整的 UTF-8 显示。
     """
     for stream in (sys.stdout, sys.stderr):
-        try:
+        with contextlib.suppress(AttributeError, ValueError):
+            # 非 TextIOWrapper（被重定向/嵌入）时跳过
             stream.reconfigure(errors="replace")  # type: ignore[union-attr]
-        except (AttributeError, ValueError):  # 非 TextIOWrapper（被重定向/嵌入）时跳过
-            pass
 
 
 def main(argv: list[str] | None = None) -> int:

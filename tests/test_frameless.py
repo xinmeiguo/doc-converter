@@ -11,14 +11,14 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import pytest  # noqa: E402
+import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtWidgets import QApplication
 
-from docconv.gui.frameless import EDGE, SHADOW, GlassWindow  # noqa: E402
+from docconv.gui.frameless import EDGE, SHADOW, GlassWindow
 
 
 @pytest.fixture(scope="module")

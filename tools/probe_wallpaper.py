@@ -17,11 +17,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from PIL import Image, ImageDraw, ImageGrab  # noqa: E402
-from PySide6.QtCore import Qt, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa: E402
+from PIL import Image, ImageDraw, ImageGrab
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
-from docconv.gui import mica  # noqa: E402
+from docconv.gui import mica
 
 W, H, X, Y = 820, 520, 380, 260
 SPI_SETDESKWALLPAPER = 20
@@ -83,7 +83,8 @@ class Probe(QWidget):
 
 
 def img_mean(img):
-    return tuple(round(v) for v in img.resize((1, 1), __import__("PIL").Image.Resampling.BOX).getpixel((0, 0)))
+    resampling = __import__("PIL").Image.Resampling.BOX
+    return tuple(round(v) for v in img.resize((1, 1), resampling).getpixel((0, 0)))
 
 
 def main() -> int:
