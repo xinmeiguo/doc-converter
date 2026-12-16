@@ -367,3 +367,114 @@ def test_start_flushes_pending_rescan_after_out_dir_change(
     assert window._worker is not None
     assert all(j.dst.parent == new_out for j in window._worker._plan.jobs)
     _wait_idle(app, window)
+
+
+# ---------------------------------------------------------------- 表格模型契约
+def _ok_with_metrics(tmp_path: Path) -> tuple[ResultsModel, Job]:
+    model = ResultsModel()
+    job = _job(tmp_path, "a.docx")
+    model.update(
+        JobResult(
+            job=job,
+            status=Status.OK,
+            engine_used="word",
+            duration_s=1.26,
+            metrics={
+                "pages_pdf": 2,
+                "pages_src": 2,
+                "pages_match": True,
+                "table_count_src": 3,
+                "table_count_pdf": 3,
+                "table_shape_gate": True,
+                "text_ratio": 0.9993,
+            },
+        )
+    )
+    return model, job
+
+
+def test_model_exposes_result_and_status_roles(tmp_path: Path) -> None:
+    from docconv.gui.model import RESULT_ROLE
+
+    model, job = _ok_with_metrics(tmp_path)
+
+    status_idx = model.index(0, 0)
+    assert model.data(status_idx, Qt.ItemDataRole.UserRole) == "ok"
+    assert model.data(status_idx, RESULT_ROLE) is not None
+    assert model.job_at(0) is job
+    assert model.result_at(0) is not None
+
+
+def test_model_columns_use_the_shared_view_rules(tmp_path: Path) -> None:
+    """列文本必须与 CLI 同源（`view.py`），否则同一份结果两处显示不同。"""
+    model, _ = _ok_with_metrics(tmp_path)
+
+    def cell(col: int) -> str:
+        return model.data(model.index(0, col), Qt.ItemDataRole.DisplayRole)
+
+    assert cell(1) == "a.docx"
+    assert cell(2) == "2/2"
+    assert cell(3) == "99.9%"
+    assert cell(4) == "3/3"
+    assert cell(5) == "1.3s"
+
+
+def test_model_cancelled_status_is_not_skipped(tmp_path: Path) -> None:
+    """「取消」与「跳过」在界面上必须能区分（一枚黄点 vs 灰点会误导排查方向）。"""
+    model = ResultsModel()
+    job = _job(tmp_path, "a.docx")
+    model.update(JobResult(job=job, status=Status.SKIPPED, reason="cancelled"))
+    assert model.data(model.index(0, 0), Qt.ItemDataRole.UserRole) == "cancelled"
+
+    model.update(JobResult(job=job, status=Status.SKIPPED, reason="empty_file"))
+    assert model.data(model.index(0, 0), Qt.ItemDataRole.UserRole) == "skipped"
+
+
+def test_pending_row_shows_only_name_and_status(tmp_path: Path) -> None:
+    """还没轮到的行整行留白：一屏 11 个「-」纯属噪音。"""
+    model = ResultsModel()
+    model.set_plan(_plan_for(tmp_path, ["a.docx"]))
+    assert model.data(model.index(0, 0), Qt.ItemDataRole.UserRole) == "pending"
+    for col in (2, 3, 4, 5, 6):
+        assert model.data(model.index(0, col), Qt.ItemDataRole.DisplayRole) == ""
+    assert model.data(model.index(0, 1), Qt.ItemDataRole.DisplayRole) == "a.docx"
+
+
+def _plan_for(tmp_path: Path, names: list[str]):
+    from docconv.session import Plan
+
+    return Plan(jobs=[_job(tmp_path, n) for n in names], skipped=[])
+
+
+def test_note_uses_short_labels_and_passes_unknown_codes(tmp_path: Path) -> None:
+    """备注列只放两三个字的标签；没登记过的码原样显示（不能悄悄吞掉）。"""
+    from docconv.gui.model import ResultsModel as Model
+
+    failed = JobResult(job=_job(tmp_path, "a.docx"), status=Status.FAILED)
+    failed.fail(Stage.OPEN, RuntimeError("坏了"))
+    assert Model._note(failed) == "打不开"
+
+    skipped = JobResult(job=_job(tmp_path, "b.docx"), status=Status.SKIPPED, reason="legacy_doc")
+    assert Model._note(skipped) == "旧格式"
+
+    warned = JobResult(job=_job(tmp_path, "c.docx"), status=Status.OK)
+    warned.add_warning("missing_font: 宋体")
+    warned.add_warning("some_new_code: x")
+    note = Model._note(warned)
+    assert "缺字体" in note and "some_new_code" in note
+
+
+def test_tooltip_carries_paths_metrics_and_hresult(tmp_path: Path) -> None:
+    model = ResultsModel()
+    job = _job(tmp_path, "a.docx")
+    failed = JobResult(job=job, status=Status.FAILED, engine_used="word")
+    failed.fail(Stage.OPEN, RuntimeError("文件可能已经损坏"))
+    failed.error_code = 0x800706BA
+    failed.add_warning("pages_mismatch")
+    model.update(failed)
+
+    tip = model.data(model.index(0, 0), Qt.ItemDataRole.ToolTipRole)
+    assert str(job.src) in tip and str(job.dst) in tip
+    assert "0x800706BA" in tip
+    assert "pages_mismatch" in tip
+    assert "文件可能已经损坏" in tip

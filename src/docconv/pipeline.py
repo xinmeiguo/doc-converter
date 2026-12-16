@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 
 from .config import Config
 from .engines import com_word, docx2pdf
@@ -23,13 +23,6 @@ log = logging.getLogger(__name__)
 
 # 连续 N 次在 open 阶段失败 → 判定实例中毒，重建一次（ADR-008 第 3 条）
 POISON_STREAK = 2
-
-
-def _engine_unavailable(jobs: Iterable[Job], exc: BaseException) -> list[JobResult]:
-    return [
-        JobResult(job=job, status=Status.FAILED, reason="engine_unavailable").fail(Stage.PROBE, exc)
-        for job in jobs
-    ]
 
 
 def cancelled(job: Job) -> JobResult:
@@ -102,7 +95,15 @@ def run_to_pdf(
         session = build()
     except com_word.EngineError as exc:
         log.error("引擎不可用：%s", exc)
-        return _engine_unavailable(jobs, exc)
+        # 必须经 emit 逐条上报：只 return 列表的话，报告里有失败、界面上却全是「等待」，
+        # 进度条停在 0 —— 和「重建失败」那条分支是同一类不一致（P0 漏掉的一处）。
+        for job in jobs:
+            emit(
+                JobResult(job=job, status=Status.FAILED, reason="engine_unavailable").fail(
+                    Stage.PROBE, exc
+                )
+            )
+        return results
 
     last_kind = session.info.kind  # 引擎已死时报告仍要能说出「上次用的是谁」（G5）
     needs_rebuild = False

@@ -25,6 +25,7 @@
 | **M4** | 批量与隔离 | 100 份混合文件零崩溃，失败全部有原因 |
 | **M5** | GUI 壳 | 拖入目录 → 跑完 → 结果表可看可点 |
 | **M6** | 打包交付 | 他人拿到目录即可运行，无需装 Python |
+| **M7** | 工程化与性能 | `ruff` 全绿 + 全量回归通过 + golden 偏差表为空，扫描与质检无重复 I/O |
 
 ---
 
@@ -250,6 +251,46 @@ DOCX→PDF 3 成功/1 失败（故意损坏样本）、PDF→DOCX 3 成功/0 失
 - **所有里程碑 M0–M6 已完成并关闭**（T0.5 按决定跳过；T6.6 原跳过，后按新需求补做完成）；M1 两个出口缺口由 T1.10 于 2026-12-10 补齐
 - 非出口观察项：内容自然流式溢出导致分页位置漂移（现有样本均为硬分页，无此类实例）
 - 阻塞项：无
+
+---
+
+## M7 工程化与性能（2026-12-16）
+
+> 起因：交付后做了一轮代码审视，问题集中在「配置与回调的静默不一致」和「重复 I/O」。
+> **指标口径全程未改**：golden 偏差表始终为空，`table_count_*` / `text_ratio` 等取值与改前一致。
+
+- [x] **T7.1 配置真源**：默认读 `./config.toml`（此前只有显式 `--config` 才读，文档承诺未兑现）；
+  显式指定但文件不存在、未知键、非法取值、写在 `[section]` 外的键、非法 TOML 一律报错；
+  GUI 遇到配置错误退回默认值并提示，不阻塞启动。验收：`tests/test_config.py`。
+- [x] **T7.2 回调完整性**：引擎**启动失败**与**重建失败**两条分支都必须逐条走 `on_result`
+  （此前只进返回值，界面永远停在「等待」）；并行模式打通 `on_engine`。
+  验收：`tests/test_pipeline_paths.py`、`tests/test_callbacks.py`。
+- [x] **T7.3 死配置落地**：`on_conflict = "fail"`（重名记 `name_conflict`，不覆盖也不改名）、
+  `keep_structure`（等价 `--flat`）、`font_report_missing`（关掉连 FontNames 都不枚举）真实生效；
+  `allow_virtual_printer` 因 ADR-011 未实现，改为「保留键 + 告警」。
+- [x] **T7.4 工程化基座**：新增 `pyproject.toml`（动态版本、依赖、入口点、pytest 与 ruff 配置，
+  `pytest.ini` 合并删除）；`ruff check .` 进 CI；版本号与依赖清单的漂移由
+  `tests/test_packaging.py` 钉住（`__version__` / 两个 `.rc` FILEVERSION / 安装器注册表 / requirements.txt）。
+- [x] **T7.5 展示口径统一**：`view.py` 成为 CLI 与 GUI 唯一的「结论 → 字」实现
+  （页数/表格/一致率/耗时/CJK 定宽对齐），`tests/test_view.py` 覆盖边界。
+- [x] **T7.6 性能**：`expand()` **10.44 s → 0.20 s**（2000 个文件的树，×52；根因是逐文件 `Path.resolve`）；
+  DOCX→PDF 质检 2.75 s → 2.48 s（`docx_facts` 少开一次 docx、pdfplumber 不再抽无用的全文）；
+  GUI `counts()` O(n²) → O(1)、启动复用已扫描计划不再重扫。记录见 `notes/perf-2026-12-16.md`。
+- [x] **T7.7 仓库整理**：`design.md`/`purpose.md`/`task.md` 移入 `docs/`；仓库根的 7 个引擎探针移入
+  `tools/`；清理日志、`__pycache__`、`.pytest_cache`、`.cache` 与 `dist/`、`out_*`、`tools/inno/`
+  等构建与验收产物共 **2.44 GB**（均可由 CI 或 `tools/build_dist.py` 重建）。
+- [x] **T7.8 覆盖率补测**：71% → 74%。补的是**关键路径**而不是数字：调度失败隔离（引擎起不来/
+  中途死掉/中毒/取消/回调自身异常）、COM `hresult` 判定与引擎身份、字体名双向映射、
+  表格模型契约。补测过程中发现并修掉一处遗漏——引擎启动失败时没有逐条上报（已并入 T7.2）。
+
+**M7 验收**：`ruff check .` 全绿；`pytest` **190 passed**（M6 结束时 80）；golden 偏差表为空；
+真机 Word（v16.0）跑通 DOCX→PDF 与 PDF→DOCX 混合批处理 3/3。
+
+**未采纳项**：PDF 侧表格检测改用 `PyMuPDF.find_tables()`。实测在 22 页 FAT 样本上
+pdfplumber 59 张 / find_tables 48 张，两者都与源文档的 22 张不等（形状门禁本就为 None），
+但 PDF→DOCX 的 `table_count_ratio` 会由 0.77 掉到 0.62（分母是 pdf2docx 产物的 77 张），
+等于把「检测器更少误碎片」记成「转换退化」。收益（省 0.55 s/22 页、去掉 pdfplumber 依赖栈约 21 MB）
+不足以换来一个更难看且更难解释的指标，故保留现状。对照数据见 `notes/perf-2026-12-16.md`。
 
 ## 任务纪律
 
