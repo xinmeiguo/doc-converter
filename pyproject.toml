@@ -100,7 +100,6 @@ ignore = [
     "N803", "N806",  # Win32 常量名（HWND_TOPMOST / SWP_NOMOVE）照原样写更好查文档
 ]
 "assets/*" = ["N803", "N806"]  # 图标脚本里的 W/H/N 是几何量，不是变量命名事故
-"probe_*.py" = ["E402", "N806"]  # 仓库根的临时探针，同 tools/
 # Qt 的虚函数签名要求默认参数是 QModelIndex()，这不是「可变默认值」的坑
 "src/docconv/gui/model.py" = ["B008"]
 

@@ -11,6 +11,7 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import time
 from pathlib import Path
 
 import pytest
@@ -246,3 +247,123 @@ def test_configured_out_dir_is_honoured(app, tmp_path: Path, monkeypatch) -> Non
         win.close()
         win.deleteLater()
         app.processEvents()
+
+
+# ---------------------------------------------------------------- 计数与行定位（P2）
+def _job(tmp_path: Path, name: str) -> Job:
+    return Job(
+        src=(tmp_path / name).resolve(),
+        dst=(tmp_path / "out" / f"{Path(name).stem}.pdf").resolve(),
+        kind=JobKind.DOCX2PDF,
+    )
+
+
+def test_counts_are_incremental_and_survive_overwrite(tmp_path: Path) -> None:
+    """同一行被覆盖（引擎重启后重跑）时不能重复计数——全量重算改成增量时最容易错在这。"""
+    model = ResultsModel()
+    job = _job(tmp_path, "a.docx")
+
+    model.update(JobResult(job=job, status=Status.OK, duration_s=0.5))
+    c = model.counts()
+    assert (c["total"], c["done"], c["ok"], c["pending"]) == (1, 1, 1, 0)
+    assert model.row_of(job.src) == 0
+
+    failed = JobResult(job=job, status=Status.FAILED)
+    failed.fail(Stage.OPEN, RuntimeError("坏了"))
+    model.update(failed)
+
+    c = model.counts()
+    assert (c["done"], c["ok"], c["failed"]) == (1, 0, 1), "覆盖旧结论时要把旧计数扣掉"
+
+
+def test_counts_split_cancelled_from_skipped(tmp_path: Path) -> None:
+    """「取消」不是「跳过」：前者是用户叫停，后者是文件本身不可处理。"""
+    model = ResultsModel()
+    job = _job(tmp_path, "a.docx")
+
+    model.update(JobResult(job=job, status=Status.SKIPPED, reason="cancelled"))
+    c = model.counts()
+    assert (c["cancelled"], c["skipped"]) == (1, 0)
+
+    model.update(JobResult(job=job, status=Status.SKIPPED, reason="empty_file"))
+    c = model.counts()
+    assert (c["cancelled"], c["skipped"]) == (0, 1), "覆盖后旧结论必须撤销"
+
+
+def test_set_plan_counts_preskipped_rows(window, tmp_path: Path) -> None:
+    """计划里本来就有跳过项（0 字节、旧格式），计数要从 `set_plan` 起就是对的。"""
+    _make_inputs(tmp_path / "in", docx=2, pdf=0)
+    (tmp_path / "in" / "empty.docx").write_bytes(b"")
+    (tmp_path / "in" / "old.doc").write_bytes(b"x")
+    window.set_sources([tmp_path / "in"])
+
+    c = window.model.counts()
+    assert c["total"] == 4 and c["pending"] == 2
+    assert (c["skipped"], c["cancelled"]) == (2, 0)
+
+
+# ---------------------------------------------------------------- 启动复用扫描结果（P2）
+def _wait_idle(app, window, timeout: float = 10.0) -> None:
+    """把后台线程跑完并收掉 QThread（否则 fixture 关闭窗口会弹「还在转换」）。"""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end and window._thread is not None:
+        app.processEvents()
+        time.sleep(0.01)
+    assert window._thread is None, "后台线程未在超时内结束"
+
+
+def _stub_execution(monkeypatch, tmp_path: Path) -> None:
+    """把真实转换换成立即返回：这两条用例测的是「计划从哪来」，不是 Word。"""
+    from docconv import session as sess
+
+    monkeypatch.setattr(sess, "execute", lambda *a, **k: [])
+    monkeypatch.setattr(
+        sess,
+        "finalize",
+        lambda *a, **k: (tmp_path / "r.json", tmp_path / "r.csv", {"total": 0}),
+    )
+
+
+def test_start_reuses_the_scanned_plan(app, window, tmp_path: Path, monkeypatch) -> None:
+    """启动时不该再扫一遍盘：界面那张表就是执行的那份计划，两边不可能不一致。"""
+    from docconv import session as sess
+
+    calls: list[int] = []
+    real_build = sess.build_plan
+    monkeypatch.setattr(
+        sess, "build_plan", lambda *a, **k: (calls.append(1), real_build(*a, **k))[1]
+    )
+
+    _make_inputs(tmp_path / "in", docx=2, pdf=1)
+    window.out_edit.setText(str(tmp_path / "out"))
+    window.set_sources([tmp_path / "in"])  # 同步扫描一次
+    window._scan_timer.stop()  # 输入框赋值留下的去抖任务，先取消掉
+    scanned = len(calls)
+
+    _stub_execution(monkeypatch, tmp_path)
+    window._start(JobKind.DOCX2PDF)
+
+    assert len(calls) == scanned, "启动时又扫描了一次"
+    assert window._worker is not None
+    assert {j.kind for j in window._worker._plan.jobs} == {JobKind.DOCX2PDF}
+    _wait_idle(app, window)
+
+
+def test_start_flushes_pending_rescan_after_out_dir_change(
+    app, window, tmp_path: Path, monkeypatch
+) -> None:
+    """改了输出目录立刻点启动：必须先把待跑的扫描冲掉，否则产物会写回旧目录。"""
+    _make_inputs(tmp_path / "in", docx=1, pdf=0)
+    window.set_sources([tmp_path / "in"])
+    window._scan_timer.stop()
+
+    new_out = tmp_path / "out2"
+    window.out_edit.setText(str(new_out))  # 只触发去抖，还没重扫
+    assert window._scan_timer.isActive()
+
+    _stub_execution(monkeypatch, tmp_path)
+    window._start(JobKind.DOCX2PDF)
+
+    assert window._worker is not None
+    assert all(j.dst.parent == new_out for j in window._worker._plan.jobs)
+    _wait_idle(app, window)

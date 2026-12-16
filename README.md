@@ -183,6 +183,19 @@ docconv/
 
 ---
 
+## 项目文档
+
+| 文件 | 内容 |
+|---|---|
+| [docs/design.md](docs/design.md) | 架构与全部 ADR：每个决策为什么这么定、另一条路为什么不走 |
+| [docs/purpose.md](docs/purpose.md) | 目标与非目标（G1–G5），验收从这里出发 |
+| [docs/task.md](docs/task.md) | 里程碑拆解与验收记录 |
+| [notes/](notes/) | 逐里程碑的实测数据（字体、并行度、包体积、真实客户文档验收） |
+
+代码注释里的 `design.md §x` / `purpose.md Gx` 指的就是上面这两份。
+
+---
+
 ## 开发（可选）
 
 ```bat

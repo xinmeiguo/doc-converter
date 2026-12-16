@@ -85,6 +85,11 @@ class ResultsModel(QAbstractTableModel):
         self._jobs: list[Job] = []
         self._order: dict[Path, int] = {}
         self._results: dict[Path, JobResult] = {}
+        # 增量计数：每来一条结果就 O(1) 更新。以前 `counts()` 每次都全量重扫，
+        # 界面每收一条结果就调用一次 → 大列表上是 O(n²)（2000 份 ≈ 200 万次判断）。
+        self._tally: dict[str, int] = dict.fromkeys(
+            ("ok", "failed", "skipped", "cancelled", "warned", "done"), 0
+        )
 
     # ------------------------------------------------------------ Qt 接口
     def rowCount(self, parent=QModelIndex()) -> int:  # noqa: N802
@@ -150,6 +155,9 @@ class ResultsModel(QAbstractTableModel):
         self._jobs = jobs
         self._order = {j.src: i for i, j in enumerate(jobs)}
         self._results = {r.job.src: r for r in plan.skipped}
+        self._tally = dict.fromkeys(self._tally, 0)
+        for r in plan.skipped:
+            self._count(r, +1)
         self.endResetModel()
 
     def update(self, result: JobResult) -> None:
@@ -161,12 +169,17 @@ class ResultsModel(QAbstractTableModel):
             self._order[result.job.src] = len(self._jobs) - 1
             self.endInsertRows()
             idx = len(self._jobs) - 1
+        old = self._results.get(result.job.src)
+        if old is not None:  # 同一行被覆盖（重试/重建后重跑）时先把旧结论扣掉
+            self._count(old, -1)
         self._results[result.job.src] = result
+        self._count(result, +1)
         self.dataChanged.emit(self.index(idx, 0), self.index(idx, len(self.HEADERS) - 1))
 
     def clear(self) -> None:
         self.beginResetModel()
         self._jobs, self._order, self._results = [], {}, {}
+        self._tally = dict.fromkeys(self._tally, 0)
         self.endResetModel()
 
     def job_at(self, row: int) -> Job | None:
@@ -176,22 +189,39 @@ class ResultsModel(QAbstractTableModel):
         job = self.job_at(row)
         return self._results.get(job.src) if job else None
 
+    def row_of(self, src: Path) -> int | None:
+        """按源路径取行号。窗口用它把失败行滚进视野，避免每次全表扫描。"""
+        return self._order.get(src)
+
     def counts(self) -> dict[str, int]:
-        done = list(self._results.values())
-        ok = sum(1 for r in done if r.status is Status.OK)
-        failed = sum(1 for r in done if r.status is Status.FAILED)
-        cancelled = sum(1 for r in done if r.reason == "cancelled")
-        skipped = sum(1 for r in done if r.status is Status.SKIPPED) - cancelled
+        """当前计数快照（O(1)）。口径：`skipped` 不含「用户取消」，两者分开报。"""
+        t = self._tally
         return {
             "total": len(self._jobs),
-            "done": len(done),
-            "ok": ok,
-            "failed": failed,
-            "skipped": skipped,
-            "cancelled": cancelled,
-            "pending": len(self._jobs) - len(done),
-            "warned": sum(1 for r in done if r.status is Status.OK and r.warnings),
+            "done": t["done"],
+            "ok": t["ok"],
+            "failed": t["failed"],
+            "skipped": t["skipped"],
+            "cancelled": t["cancelled"],
+            "pending": len(self._jobs) - t["done"],
+            "warned": t["warned"],
         }
+
+    def _count(self, result: JobResult, sign: int) -> None:
+        """把一条结果计入/移出统计（`sign` = +1 记入，-1 撤销）。"""
+        t = self._tally
+        t["done"] += sign
+        if result.status is Status.OK:
+            t["ok"] += sign
+            if result.warnings:
+                t["warned"] += sign
+        elif result.status is Status.FAILED:
+            t["failed"] += sign
+        elif result.status is Status.SKIPPED:
+            if result.reason == "cancelled":
+                t["cancelled"] += sign
+            else:
+                t["skipped"] += sign
 
     # ------------------------------------------------------------ 文本
     def _cell(self, job: Job, r: JobResult | None, col: int) -> str:

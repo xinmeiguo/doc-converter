@@ -51,6 +51,18 @@ class Plan:
         srcs = [j.src for j in self.jobs] + [r.job.src for r in self.skipped]
         return sorted(srcs, key=lambda p: str(p).lower())
 
+    def only(self, kind: JobKind) -> Plan:
+        """只保留某一方向的任务与跳过项。
+
+        界面按方向启动时用它，而不是拿新的 `docx/pdf` 开关再扫一遍盘：
+        一次扫描出的计划就是界面上那张表，按方向过滤后**必然**与所见一致。
+        反方向的跳过项（如 `.pdf` 出现在 DOCX→PDF 这一轮）本来就不该占表，按 kind 过滤掉。
+        """
+        return Plan(
+            jobs=[j for j in self.jobs if j.kind is kind],
+            skipped=[r for r in self.skipped if r.job.kind is kind],
+        )
+
 
 def skip_result(s: upaths.Skip, root: Path, out_dir: Path) -> JobResult:
     """把一个「不能转」的输入变成报告里的一行。

@@ -224,3 +224,69 @@ def test_skip_row_carries_hint(tmp_path: Path) -> None:
     assert row.status is Status.SKIPPED
     assert row.reason == "legacy_doc"
     assert row.error_message, "跳过行必须带「怎么办」的提示，不能只有一个原因码"
+
+
+# ---------------------------------------------------------------- 计划按方向过滤（P2）
+def test_plan_only_keeps_one_direction(tmp_path: Path) -> None:
+    """界面按方向启动时用的是 `Plan.only()`，而不是再扫一遍盘。"""
+    from docconv import cli
+
+    src = tmp_path / "in"
+    _touch(src / "a.docx")
+    _touch(src / "b.pdf")
+    _touch(src / "old.doc")
+
+    plan = cli._plan([src], cli.Config(), docx=True, pdf=True, recursive=True)
+
+    only_docx = plan.only(JobKind.DOCX2PDF)
+    assert [j.src.name for j in only_docx.jobs] == ["a.docx"]
+    # 旧格式只有 DOCX 方向才该报（它的归宿是「另存为 .docx」）
+    assert [r.job.src.name for r in only_docx.skipped] == ["old.doc"]
+
+    only_pdf = plan.only(JobKind.PDF2DOCX)
+    assert [j.src.name for j in only_pdf.jobs] == ["b.pdf"]
+    assert only_pdf.skipped == []
+
+
+# ---------------------------------------------------------------- 扫描成本（P2）
+def test_scan_prunes_ignored_dirs(tmp_path: Path) -> None:
+    """`.venv` 与输出目录在目录层就剪掉：不进则不 stat，也不产生跳过条目。"""
+    from docconv import cli
+
+    src = tmp_path / "in"
+    _touch(src / "a.docx")
+    _touch(src / ".venv" / "b.docx")
+    _touch(src / "out" / "c.docx")
+
+    cfg = cli.Config()
+    cfg.out_dir = src / "out"
+    plan = cli._plan([src], cfg, docx=True, pdf=True, recursive=True)
+
+    assert [j.src.name for j in plan.jobs] == ["a.docx"]
+    assert plan.skipped == [], "被剪掉的目录不该以「跳过」的名义出现在报告里"
+
+
+def test_scan_does_not_resolve_every_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """逐文件 `Path.resolve()` 曾让 2000 个文件的扫描花 10 s（单次约 0.46 ms）。
+
+    现在只解析「输入根」和「排除根」各一次。这条用例钉住这个复杂度，
+    否则将来谁再写一个 `p.resolve()` 进去，大目录又会静默变慢。
+    """
+    src = tmp_path / "in"
+    for i in range(20):
+        _touch(src / f"f{i}.docx")
+
+    calls: list[Path] = []
+    real_resolve = Path.resolve
+
+    def counting_resolve(self, *args, **kwargs):
+        calls.append(self)
+        return real_resolve(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", counting_resolve)
+    files, skips = upaths.expand(
+        [src], suffixes=upaths.DOCX_SUFFIXES, exclude=[tmp_path / "out"]
+    )
+
+    assert len(files) == 20 and skips == []
+    assert len(calls) <= 2, f"扫描不应逐文件 resolve（实际 {len(calls)} 次）"

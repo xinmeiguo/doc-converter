@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,23 +42,38 @@ class Skip:
     hint: str = ""
 
 
+def _ignored_name(p: Path) -> bool:
+    """按**名字**判：隐藏/锁文件、以及名字是虚拟环境/版本库的目录。"""
+    if p.name.startswith(IGNORE_PREFIX):
+        return True
+    return any(part in IGNORE_DIRS for part in p.parts)
+
+
+def _under_any(p: Path, roots: Sequence[Path]) -> bool:
+    """`p` 是否落在某个已解析的排除根之下（纯文本前缀比较，不做 resolve）。
+
+    **为什么不做 `p.resolve()`**：单次约 0.5 ms，2000 个文件就是 1 s 起，
+    大目录扫描的主要开销就在这里，而扫描路径本来就是从**已解析的根**长出来的，
+    文本前缀已经足够准确。代价：若扫描树里有一层是指向输出目录的符号链接/联接，
+    这里不会把它剪掉（旧实现会）——那种布局极少见，换来的是扫描从 10 s 降到毫秒级。
+    """
+    return any(p == root or root in p.parents for root in roots)
+
+
 def is_ignored(p: Path, exclude: Iterable[Path] = ()) -> bool:
     """忽略判据：固定目录名、隐藏/锁文件、以及调用方显式排除的根（如输出目录）。
 
     `exclude` 用**解析后的绝对路径**比较前缀，而不是按名字匹配——
     否则用户有个正经输入目录叫 `out` 就被整棵跳过了。
+
+    外部调用（数量少）走这条精确路径；`expand()` 内部用已解析的根批量判断。
     """
-    if p.name.startswith(IGNORE_PREFIX):
+    if _ignored_name(p):
         return True
-    if any(part in IGNORE_DIRS for part in p.parts):
-        return True
-    if exclude:
-        rp = p.resolve()
-        for ex in exclude:
-            ex = Path(ex).resolve()
-            if rp == ex or ex in rp.parents:
-                return True
-    return False
+    roots = [Path(ex).resolve() for ex in exclude]
+    if not roots:
+        return False
+    return _under_any(p if p.is_absolute() else p.resolve(), roots)
 
 
 def _classify(p: Path) -> Skip | None:
@@ -86,12 +101,18 @@ def expand(
       这是用户直接点名要转的文件，静默忽略最让人困惑。
     - 目录扫描：只收 `suffixes` 与 `near_miss`；其它扩展名（比如混在里面的 .xlsx）不生成 Skip，
       否则一个共享盘目录会刷出几百条无关条目。
+
+    **性能**：根与排除目录各只 resolve 一次，扫描期间不再逐文件 `resolve()`
+    （实测 2000 个文件的树：10.4 s → 0.20 s，见 notes/perf-2026-12-16.md）。
+    目录在 `os.walk` 阶段就剪掉（虚拟环境 / 版本库 / 输出目录），不进则不 stat。
     """
     files: list[Path] = []
     skips: list[Skip] = []
     seen: set[Path] = set()
+    excluded = [Path(ex).resolve() for ex in exclude]
 
     def add_skip(p: Path, reason: str, hint: str = "") -> None:
+        # 只有「不能转的条目」才 resolve：数量少，且报告里必须是真实路径
         rp = p.resolve()
         if rp in seen:
             return
@@ -99,21 +120,17 @@ def expand(
         skips.append(Skip(rp, reason, hint))
 
     def add_file(p: Path) -> None:
-        rp = p.resolve()
-        if rp in seen:
+        if p in seen:
             return
-        seen.add(rp)
-        if is_ignored(p, exclude):
-            log.debug("忽略：%s", p)
-            return
+        seen.add(p)
         bad = _classify(p)
         if bad is not None:
             skips.append(bad)
             return
-        files.append(rp)
+        files.append(p)
 
-    for src in srcs:
-        src = Path(src)
+    for raw in srcs:
+        src = Path(raw).resolve()  # 每个输入只解析一次，子路径随之就是规范形式
         if src.is_file():
             suf = src.suffix.lower()
             if suf in suffixes:
@@ -124,14 +141,14 @@ def expand(
                 want = "/".join(sorted(suffixes))
                 add_skip(src, "wrong_direction", f"本命令只处理 {want}")
         elif src.is_dir():
-            it = src.rglob("*") if recursive else src.iterdir()
-            for p in sorted(it):
-                if not p.is_file():
-                    continue
+            if _ignored_name(src):
+                log.debug("忽略目录：%s", src)
+                continue
+            for p in _walk_files(src, recursive, excluded):
                 suf = p.suffix.lower()
                 if suf in suffixes:
                     add_file(p)
-                elif suf in near_miss and not is_ignored(p, exclude):
+                elif suf in near_miss:
                     add_skip(p, "legacy_doc", HINT_LEGACY)
         else:
             add_skip(src, "not_found", "路径不存在")
@@ -139,6 +156,31 @@ def expand(
     files.sort(key=lambda p: str(p).lower())
     skips.sort(key=lambda s: str(s.path).lower())
     return files, skips
+
+
+def _walk_files(root: Path, recursive: bool, excluded: Sequence[Path]) -> Iterator[Path]:
+    """产出 `root` 下值得看的文件：**在目录层**剪掉忽略项，而不是逐文件判断。
+
+    `os.walk` 而不是递归 `rglob`：只有它能在下降前改写 `dirnames`，
+    于是 `.venv`/`.git`/输出目录整棵不会被遍历，连 stat 都省了。
+    """
+    if not recursive:
+        for entry in root.iterdir():
+            if entry.is_file() and not _ignored_name(entry) and not _under_any(entry, excluded):
+                yield entry
+        return
+
+    for dirpath, dirnames, filenames in os.walk(root):
+        base = Path(dirpath)
+        # 就地改写 dirnames 才能剪枝（os.walk 的约定）
+        dirnames[:] = [
+            d for d in dirnames if not _ignored_name(base / d) and not _under_any(base / d, excluded)
+        ]
+        for name in filenames:
+            p = base / name
+            if _ignored_name(p) or _under_any(p, excluded):
+                continue
+            yield p
 
 
 def common_root(srcs: list[Path]) -> Path:
@@ -157,6 +199,17 @@ def common_root(srcs: list[Path]) -> Path:
 
 
 def relative_of(src: Path, root: Path) -> Path:
+    """`src` 相对 `root` 的路径。两者都已是绝对路径时**不再 resolve**。
+
+    这是每个文件都要走一次的热路径：`expand()` 产出的 src 与 `common_root()`
+    产出的 root 都是解析过的，直接 `relative_to` 即可（2000 个文件省约 1 s）。
+    只有跨盘符/前缀不匹配时才退回解析后比较。
+    """
+    if src.is_absolute() and root.is_absolute():
+        try:
+            return src.relative_to(root)
+        except ValueError:
+            pass
     try:
         return src.resolve().relative_to(root.resolve())
     except ValueError:

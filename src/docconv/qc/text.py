@@ -137,16 +137,12 @@ def _is_toc(paragraph: Paragraph) -> bool:
     return style_id.upper().startswith("TOC")
 
 
-def docx_text(path: Path, *, drop_toc: bool = False) -> str:
-    """正文全文：段落 + 表格单元格，按出现顺序拼接。
+def docx_text_of(doc, *, drop_toc: bool = False) -> str:
+    """从**已打开的** Document 取正文全文。
 
-    **不含页眉页脚**：它们在 header/footer part 里，与 PDF 逐页重复的那部分对应，
-    两侧都剥离才能比（§7.1）。
-
-    `drop_toc=True` 时剔除目录段落——只在「源 docx vs 目标 PDF」这条线上用，
-    因为只有这条线存在「源是域占位符、目标是展开条目」的不对称。
+    有了它，调用方（`qc.metrics.docx_facts`）就不必为了取文本再 `Document(path)`
+    解析一遍整个 OOXML 包——那是一份文档里最贵的一次解析。
     """
-    doc = Document(str(path))
     parts: list[str] = []
     for block in _iter_blocks(doc):
         if isinstance(block, Paragraph):
@@ -158,6 +154,18 @@ def docx_text(path: Path, *, drop_toc: bool = False) -> str:
         else:
             parts.extend(_table_text(block))
     return "\n".join(parts)
+
+
+def docx_text(path: Path, *, drop_toc: bool = False) -> str:
+    """正文全文：段落 + 表格单元格，按出现顺序拼接。
+
+    **不含页眉页脚**：它们在 header/footer part 里，与 PDF 逐页重复的那部分对应，
+    两侧都剥离才能比（§7.1）。
+
+    `drop_toc=True` 时剔除目录段落——只在「源 docx vs 目标 PDF」这条线上用，
+    因为只有这条线存在「源是域占位符、目标是展开条目」的不对称。
+    """
+    return docx_text_of(Document(str(path)), drop_toc=drop_toc)
 
 
 # ---------------------------------------------------------------- PDF
@@ -264,4 +272,3 @@ def pdf_text(
         )
     finally:
         doc.close()
-

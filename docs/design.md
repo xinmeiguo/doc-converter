@@ -465,9 +465,11 @@ CLI (argparse)
 
 ```
 docconv/
-├── purpose.md
-├── design.md
-├── task.md
+├── docs/
+│   ├── design.md              # 本文：架构与 ADR
+│   ├── purpose.md             # 目标与非目标（G1–G5）
+│   └── task.md                # 里程碑拆解与验收记录
+├── notes/                     # 逐里程碑实测数据（字体/并行/体积/真实文档验收）
 ├── README.md                  # 使用者向：怎么装、怎么跑（M4 产出）
 ├── requirements.txt
 ├── config.toml
@@ -512,7 +514,7 @@ docconv/
 │   │       └── notes.md
 │   └── test_*.py
 ├── tools/                     # 探针与验收脚本（不进交付目录）
-│   ├── probe_*.py             # 环境/引擎/材质/壁纸实测
+│   ├── probe_*.py             # 环境/引擎/材质/壁纸实测（含原仓库根的 7 个引擎探针）
 │   ├── shot_gui.py            # 截系统图（PIL.ImageGrab）核对布局、圆角与阴影
 │   └── e2e_gui.py             # 离屏 GUI 端到端（QTest 点击流）
 └── out/                       # 默认输出根目录

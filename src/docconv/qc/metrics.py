@@ -43,24 +43,28 @@ class DocxFacts:
 def docx_facts(path: Path, *, drop_toc: bool = False) -> DocxFacts:
     """一次打开拿齐 docx 侧事实：全文、表格形状、图片数。
 
-    反复 `Document(path)` 要重解析整个包，批量时是纯浪费。
+    反复 `Document(path)` 要重解析整个包，批量时是纯浪费——这里只打开一次，
+    文本走 `qtext.docx_text_of(doc)`（此前那条路径又独立打开了一遍，等于白付一次）。
     """
     doc = Document(str(path))
-    facts = DocxFacts(
-        text=qtext.docx_text(path, drop_toc=drop_toc),
+    return DocxFacts(
+        text=qtext.docx_text_of(doc, drop_toc=drop_toc),
         tables=[(len(t.rows), len(t.columns)) for t in doc.tables],
         images=sum(
             1 for el in doc.element.body.iter() if el.tag in (qn("w:drawing"), qn("w:pict"))
         ),
     )
-    return facts
 
 
-def pdf_facts(path: Path) -> tuple[str, list[tuple[int, int]]]:
+def pdf_facts(path: Path, *, with_text: bool = True) -> tuple[str, list[tuple[int, int]]]:
     """pdfplumber 一次打开拿齐 PDF 侧事实：全文 + 表格形状。
 
     无框表检测不到（pdfplumber 依赖线条）——这是 §7.2 写明的已知误差源，
     调用方据此判定 `table_detect_unreliable`，不要把低值当内容错误。
+
+    `with_text=False` 只抽表格：`extract_text()` 在 22 页 FAT 样本上实测 1.7 s，
+    而 DOCX→PDF 那条线的文本由 fitz 取（要 bbox 才能剥页眉页脚），这份全文本来就要丢掉。
+    指标口径不变，只是不再算一份没人要的字符串。
     """
     import pdfplumber
 
@@ -68,25 +72,24 @@ def pdf_facts(path: Path) -> tuple[str, list[tuple[int, int]]]:
     shapes: list[tuple[int, int]] = []
     with pdfplumber.open(str(path)) as pdf:
         for page in pdf.pages:
-            parts.append(page.extract_text() or "")
+            if with_text:
+                parts.append(page.extract_text() or "")
             for table in page.extract_tables() or []:
                 if table and table[0]:
                     shapes.append((len(table), len(table[0])))
     return "\n".join(parts), shapes
 
 
-def _pdf_images(path: Path) -> int:
+def _pdf_pages_and_images(path: Path) -> tuple[int, int]:
+    """一次打开同时拿页数与图片数。
+
+    原先分成两次打开，各自 1–3 ms 看起来无所谓，但合并之后每次质检都少解析一遍
+    PDF 结构，且以后要加指标也不必再开第三次。
+    """
     doc = fitz.open(str(path))
     try:
-        return sum(len(page.get_images(full=False)) for page in doc)
-    finally:
-        doc.close()
-
-
-def _pdf_pages(path: Path) -> int:
-    doc = fitz.open(str(path))
-    try:
-        return doc.page_count
+        images = sum(len(page.get_images(full=False)) for page in doc)
+        return doc.page_count, images
     finally:
         doc.close()
 
@@ -126,7 +129,7 @@ def docx2pdf_metrics(
     dst_norm = qtext.normalize(pdf_text.body)
 
     shapes_src = docx.tables or []
-    shapes_pdf = pdf_facts(dst)[1]
+    shapes_pdf = pdf_facts(dst, with_text=False)[1]
     same_count = len(shapes_src) == len(shapes_pdf)
     shape_ratio = shape_ratio_of(shapes_src, shapes_pdf) if same_count else None
 
@@ -165,6 +168,7 @@ def pdf2docx_metrics(src: Path, dst: Path) -> dict[str, float | int | bool]:
     tables_dst = docx.tables or []
     n_src, n_dst = len(shapes_pdf), len(tables_dst)
     count_ratio = min(n_src, n_dst) / max(n_src, n_dst) if max(n_src, n_dst) else 1.0
+    pages_src, images_src = _pdf_pages_and_images(src)  # 一次打开拿两个数
 
     return {
         "text_ratio": round(qtext.seq_ratio(src_norm, dst_norm), 4),
@@ -172,7 +176,7 @@ def pdf2docx_metrics(src: Path, dst: Path) -> dict[str, float | int | bool]:
         "extra_chars": qtext.extra_chars(src_norm, dst_norm),
         "chars_src": len(src_norm),
         "chars_dst": len(dst_norm),
-        "pages_pdf": _pdf_pages(src),
+        "pages_pdf": pages_src,
         "tables_src": n_src,
         "tables_dst": n_dst,
         "table_count_ratio": round(count_ratio, 4),
@@ -182,7 +186,7 @@ def pdf2docx_metrics(src: Path, dst: Path) -> dict[str, float | int | bool]:
         "table_shape_gate": (shapes_pdf == tables_dst) if n_src == n_dst else None,
         "big_tables_src": sum(1 for r, _ in shapes_pdf if r >= BIG_TABLE_ROWS),
         "big_tables_dst": sum(1 for r, _ in tables_dst if r >= BIG_TABLE_ROWS),
-        "images_src": _pdf_images(src),
+        "images_src": images_src,
         "images_dst": docx.images,
     }
 

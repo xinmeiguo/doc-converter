@@ -17,7 +17,7 @@ import logging
 import os
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread
+from PySide6.QtCore import Qt, QThread, QTimer
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -100,6 +100,11 @@ class MainWindow(GlassWindow):
         self._worker: RunWorker | None = None
         self._report_json: Path | None = None
         self._last_dir: Path | None = None
+        # 输出路径是逐字符输入的：直接重扫会在每个按键上跑一次目录遍历，故做 250 ms 去抖
+        self._scan_timer = QTimer(self)
+        self._scan_timer.setSingleShot(True)
+        self._scan_timer.setInterval(250)
+        self._scan_timer.timeout.connect(self._rescan)
 
         self._build_ui()
         self._set_running(False)
@@ -222,6 +227,8 @@ class MainWindow(GlassWindow):
         self.btn_dir.clicked.connect(self._pick_dir)
         self.btn_out.clicked.connect(self._pick_out)
         self.chk_recursive.stateChanged.connect(self._rescan)
+        # 输出目录一变就必须重扫：计划里的 dst 是扫描时算好的，不重扫会写回旧目录
+        self.out_edit.textChanged.connect(self._scan_timer.start)
         self.btn_docx.clicked.connect(lambda: self._start(JobKind.DOCX2PDF))
         self.btn_pdf.clicked.connect(lambda: self._start(JobKind.PDF2DOCX))
         return card
@@ -381,6 +388,9 @@ class MainWindow(GlassWindow):
             self.stat_label.setText("输出目录不能是源文件夹本身")
             self._sync_run_buttons()
             return
+        # 大目录扫描是这里最慢的一步（2000 个文件的树约 0.2 s，旧实现 10 s+），
+        # 至少要让用户看见「在干活」，而不是界面静默卡住。
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             plan = session.build_plan(
                 self._sources,
@@ -396,6 +406,8 @@ class MainWindow(GlassWindow):
             self.stat_label.setText(f"扫描失败：{exc}")
             self._sync_run_buttons()
             return
+        finally:
+            QApplication.restoreOverrideCursor()
 
         self._plan = plan
         self.model.set_plan(plan)
@@ -460,6 +472,12 @@ class MainWindow(GlassWindow):
     def _start(self, kind: JobKind) -> None:
         if self._is_running() or self._plan is None:
             return
+        # 输出目录刚改完还没到去抖时间：先把待跑的扫描冲掉，否则会用旧 dst 落盘
+        if self._scan_timer.isActive():
+            self._scan_timer.stop()
+            self._rescan()
+            if self._plan is None:
+                return
         docx = kind is JobKind.DOCX2PDF
         cfg = self._make_cfg()
         src_dir = self._single_folder()
@@ -476,16 +494,9 @@ class MainWindow(GlassWindow):
             self._warn("无法创建输出文件夹", f"{cfg.out_dir}\n{exc}")
             return
 
-        plan = session.build_plan(
-            self._sources,
-            cfg,
-            docx=docx,
-            pdf=not docx,
-            recursive=self.chk_recursive.isChecked(),
-        )
-        # 反方向的输入不是「错误」，只是这一轮不处理：别让它们以「跳过」的名义占满表格。
-        # 用户点另一个按钮时它们就是主角，没必要现在报一次。
-        plan.skipped = [s for s in plan.skipped if s.reason != "wrong_direction"]
+        # 复用扫描结果，只按方向过滤——启动时再扫一遍盘，既慢又可能和界面上那张表不一致。
+        # 反方向的输入不是「错误」，只是这一轮不处理，`only()` 会把它们连同跳过项一起去掉。
+        plan = self._plan.only(kind)
         if plan.total == 0:
             self.stat_label.setText("没有可转换的文件")
             return
@@ -545,10 +556,9 @@ class MainWindow(GlassWindow):
         self.progress_label.setText(f"{c['done']} / {c['total']}")
         # 失败时把表格滚到那一行：批量里最需要「马上看到坏事」
         if result.status is Status.FAILED:
-            for row in range(self.model.rowCount()):
-                if self.model.job_at(row) and self.model.job_at(row).src == result.job.src:
-                    self.table.scrollTo(self.model.index(row, 0))
-                    break
+            row = self.model.row_of(result.job.src)
+            if row is not None:
+                self.table.scrollTo(self.model.index(row, 0))
 
     def _on_engine(self, kind: str) -> None:
         name = {"word": "Word", "wps": "WPS"}.get(kind, kind)
