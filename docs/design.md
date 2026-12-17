@@ -328,7 +328,8 @@
 用户要求"搞成 exe"，同时明确优先级是**启动速度**而非单文件分发。
 
 **决策**：
-- 编译一个 **Windows GUI 子系统的原生 exe**（`tools/docconv_launcher.rs`，4.87 MB，静态 CRT），
+- 编译一个 **Windows GUI 子系统的原生 exe**（`tools/docconv_launcher.rs`，CI 用 MSVC 静态 CRT
+  构建约 **0.37 MB**；早期本地 GNU 工具链构建为 4.87 MB，体积差异来自链接方式，与功能无关），
   双击无黑框。无参数时 `CreateProcess` 拉起 `runtime/pythonw.exe -m docconv.gui`；
   带参数时拉起 `runtime/python.exe -m docconv.cli`，子进程继承 stdio，输出与退出码正常透传。
 - **仍保留绿色目录形态**：exe 只是入口，runtime/lib/src 在旁边。不做单文件自解压（ADR-013）。
@@ -372,7 +373,8 @@
 **决策**：自研轻量安装器 `tools/docconv_setup.rs`（Rust 直编、GUI 子系统、无第三方 crate）：
 - `tools/make_payload.py` 把绿色目录压成 `payload.zip`（422 MB → 152.7 MB，deflate level 6）；
 - `tools/build_installer.py` 把 payload 追加到 exe 尾部 + 32 字节索引（magic + 偏移 + 长度），
-  产物 `dist/docconv-setup.exe` **158 MB**，双击自解压，无外部依赖、无需管理员权限；
+  产物 `dist/docconv-setup.exe` 约 **142 MB**（2026-12-16 CI 构建实测 141.8 MB；体积随依赖版本浮动），
+  双击自解压，无外部依赖、无需管理员权限；
 - 安装到 `%LOCALAPPDATA%\Programs\docconv`，创建桌面 + 开始菜单 3 个快捷方式
   （GUI / CLI），HKCU 写标准卸载项（设置→应用可见），生成 4.7 MB 轻量 `uninstall.exe`；
 - 绿色目录版继续保留，两种交付形态并存。
@@ -485,7 +487,6 @@ docconv/
 │   ├── models.py              # Job / JobResult / Metrics 数据类
 │   ├── config.py              # 读 config.toml + CLI 覆盖
 │   ├── engines/
-│   │   ├── base.py            # 抽象接口
 │   │   ├── com_word.py        # COM 实例化 + 身份校验 + 生命周期
 │   │   ├── docx2pdf.py        # DOCX→PDF 适配器
 │   │   └── pdf2docx.py        # PDF→DOCX 适配器（含 docling 分支）
@@ -507,7 +508,7 @@ docconv/
 │       └── procs.py           # COM 进程采集与残留清理
 ├── tests/
 │   ├── golden/                # 黄金样本，每例一个目录
-│   │   └── case_001_table_merge/
+│   │   └── case_001_notice_form/
 │   │       ├── src.docx
 │   │       ├── expected.json  # 人工标注的页数/表格行列
 │   │       └── notes.md
