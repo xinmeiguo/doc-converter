@@ -478,3 +478,63 @@ def test_tooltip_carries_paths_metrics_and_hresult(tmp_path: Path) -> None:
     assert "0x800706BA" in tip
     assert "pages_mismatch" in tip
     assert "文件可能已经损坏" in tip
+
+
+# ---------------------------------------------------------------- 关窗时的线程安全
+def test_close_with_stuck_thread_detaches_it(app, window, monkeypatch) -> None:
+    """关窗时线程卡在 COM 调用里：必须摘掉父子关系，绝不能让它随窗口一起被销毁。
+
+    QThread 以窗口为 parent，窗口析构会连带销毁 C++ 对象；销毁一个仍在运行的线程，
+    Qt 直接 abort（"QThread: Destroyed while thread is still running"），
+    进程还可能带着孤儿 Word 退出。回归用例：此前超时分支只打日志、随后把引用置空，
+    线程仍是窗口的子对象——等于把崩溃留给退出瞬间。
+    """
+    import types
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from docconv.gui import window as window_module
+
+    class _StuckThread:
+        def __init__(self) -> None:
+            self.quit_called = False
+            self.detached = False
+
+        def isRunning(self) -> bool:  # noqa: N802
+            return True
+
+        def quit(self) -> None:
+            self.quit_called = True
+
+        def wait(self, _ms: int) -> bool:
+            return False  # 模拟 8 s 内没退出来
+
+        def setParent(self, parent) -> None:  # noqa: N802
+            self.detached = parent is None
+
+    class _Event:
+        def __init__(self) -> None:
+            self.accepted = False
+            self.ignored = False
+
+        def accept(self) -> None:
+            self.accepted = True
+
+        def ignore(self) -> None:
+            self.ignored = True
+
+    stuck = _StuckThread()
+    window._thread = stuck
+    window._worker = types.SimpleNamespace(request_stop=lambda: None)
+    # 用户确认「仍然退出」
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Yes)
+
+    event = _Event()
+    window.closeEvent(event)
+
+    assert stuck.quit_called, "先请求线程退出"
+    assert stuck.detached, "超时后必须脱离窗口父子关系，否则退出时可能崩溃"
+    assert stuck in window_module._ORPHANED_THREADS, "必须留强引用，避免被 GC 后销毁"
+    assert event.accepted and not event.ignored
+
+    window_module._ORPHANED_THREADS.remove(stuck)  # 别把假对象留在模块级列表里

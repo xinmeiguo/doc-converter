@@ -132,6 +132,11 @@ def expand(
     for raw in srcs:
         src = Path(raw).resolve()  # 每个输入只解析一次，子路径随之就是规范形式
         if src.is_file():
+            # 显式点名的锁文件/隐藏文件：**不转换，但也不静默吞掉**（本模块第一条规定）。
+            # `~$x.docx` 是 Word 的 owner file，强行打开只会得到「文件可能已经损坏」。
+            if _ignored_name(src):
+                add_skip(src, "ignored_file", "Office 锁文件或隐藏文件，不是正文内容")
+                continue
             suf = src.suffix.lower()
             if suf in suffixes:
                 add_file(src)

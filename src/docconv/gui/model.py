@@ -48,6 +48,7 @@ class ResultsModel(QAbstractTableModel):
         "not_found": "找不到",
         "cancelled": "已取消",
         "name_conflict": "重名跳过",
+        "ignored_file": "锁/隐藏文件",
     }
     STAGE_TEXT: ClassVar[dict[str, str]] = {
         "probe": "探测失败",

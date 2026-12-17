@@ -50,6 +50,11 @@ from .worker import RunWorker
 
 log = logging.getLogger(__name__)
 
+# 关窗时超时仍未结束的线程：**必须脱离窗口的父子关系**并留一个强引用。
+# QThread 以窗口为 parent，窗口析构时会连带销毁它；销毁一个仍在运行的 QThread，
+# Qt 会直接 abort（"QThread: Destroyed while thread is still running"）。
+_ORPHANED_THREADS: list[QThread] = []
+
 # 文件对话框的过滤器：只列本工具真能处理的格式
 FILTER_ALL = "可转换的文件 (*.docx *.docm *.pdf)"
 FILTER_DOCX = "Word 文档 (*.docx *.docm)"
@@ -697,7 +702,11 @@ class MainWindow(GlassWindow):
                 # "QThread: Destroyed while thread is still running"，进程可能带着孤儿 Word 退出。
                 self._thread.quit()
                 if not self._thread.wait(8000):
-                    log.warning("退出等待超时，线程未在 8s 内结束")
+                    # 已经等了 8 s 还没退，说明卡在 COM 调用里。此时**不能**让它作为窗口的
+                    # 子对象被析构（Qt 会 abort）。摘掉父子关系 + 模块级强引用，交给进程退出回收。
+                    self._thread.setParent(None)
+                    _ORPHANED_THREADS.append(self._thread)
+                    log.warning("退出等待超时，线程未在 8s 内结束，已摘除父子关系")
             self._thread = None
         event.accept()
 

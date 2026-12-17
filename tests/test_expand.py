@@ -290,3 +290,23 @@ def test_scan_does_not_resolve_every_file(tmp_path: Path, monkeypatch: pytest.Mo
 
     assert len(files) == 20 and skips == []
     assert len(calls) <= 2, f"扫描不应逐文件 resolve（实际 {len(calls)} 次）"
+
+
+def test_explicit_lock_and_hidden_files_are_skipped(tmp_path: Path) -> None:
+    """显式点名的 Office 锁文件 / 隐藏文件：既不能硬转，也不能静默吞掉。
+
+    回归用例：P2 重写扫描逻辑时，忽略判断只留在了目录遍历里，显式文件那条路径漏掉了——
+    `~$x.docx` 会被当正文去转换，最后报一句「文件可能已经损坏」，既慢又误导。
+    """
+    real = _touch(tmp_path / "real.docx")
+    lock = _touch(tmp_path / "~$real.docx")
+    hidden = _touch(tmp_path / ".hidden.docx")
+
+    files, skips = upaths.expand([real, lock, hidden], suffixes=upaths.DOCX_SUFFIXES)
+
+    assert [p.name for p in files] == ["real.docx"]
+    assert sorted((s.path.name, s.reason) for s in skips) == [
+        (".hidden.docx", "ignored_file"),
+        ("~$real.docx", "ignored_file"),
+    ]
+    assert all(s.hint for s in skips), "跳过项必须说明为什么（模块第一条规定：不静默丢弃）"

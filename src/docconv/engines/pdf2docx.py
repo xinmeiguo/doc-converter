@@ -74,6 +74,9 @@ def probe(src: Path) -> PdfProbe:
     info = PdfProbe()
     doc = fitz.open(str(src))
     try:
+        # 页数在加密状态下也能读：先拿事实，再决定跳不跳。
+        # （此前这条赋值放在加密判断之后，导致「需密码」的文件在报告里页数是 0。）
+        info.pages = doc.page_count
         if doc.needs_pass:
             info.encrypted = True
             if doc.authenticate("") <= 0:
@@ -82,8 +85,6 @@ def probe(src: Path) -> PdfProbe:
 
         perm = doc.permissions
         info.restricted = not (perm & fitz.PDF_PERM_PRINT) or not (perm & fitz.PDF_PERM_COPY)
-
-        info.pages = doc.page_count
         chars = 0
         ratios: list[float] = []
         for idx, page in enumerate(doc):
@@ -333,4 +334,3 @@ def relax_row_heights(docx_path: Path) -> int:
     if changed:
         d.save(str(docx_path))
     return changed
-
