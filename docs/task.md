@@ -296,7 +296,17 @@ DOCX→PDF 3 成功/1 失败（故意损坏样本）、PDF→DOCX 3 成功/0 失
   ④README 门禁表、`tools/build_dist.py` 的 config 模板、GUI 短标签同步。
   验收：`tests/test_metrics_gate.py`（含 22 页真实样本端到端），golden 偏差表为空。
 
-**M7 验收**：`ruff check .` 全绿；`pytest` **212 passed**（M6 结束时 80）；golden 偏差表为空；
+- [x] **T7.11 依赖瘦身**：PDF 侧表格检测/文本抽取从 pdfplumber 换成 PyMuPDF（`page.find_tables()` /
+  `get_text("text")`），运行期依赖去掉 `pdfplumber`（连带 `pdfminer.six` / `pypdfium2` / `cryptography` /
+  `charset-normalizer` / `Pillow`；Pillow 移到开发依赖供 tools 探针用）。
+  门禁口径不变（大表 21→21）；诊断列变化：总表数 59→48、`table_count_ratio` 0.77→0.62、
+  PDF→DOCX 的 `text_ratio` 0.86→0.79（均为参考值）。golden 基线按新值更新
+  （case_002 `table_count_pdf` → 48；case_005 `pdf_tables` → 48 项、`text_ratio_min` → 0.78、
+  `table_count_ratio_min` → 0.62）。实测 22 页样本：DOCX→PDF 质检 2.48→2.02 s（−18%）、
+  PDF→DOCX 质检 3.21→2.64 s（−18%）。验收：`tests/test_qc_io.py::test_qc_does_not_need_pdfplumber`；
+  在卸载 pdfplumber 系的 .venv 里全量通过。
+
+**M7 验收**：`ruff check .` 全绿；`pytest` **227 passed**（M6 结束时 80）；golden 偏差表为空；
 真机 Word（v16.0）跑通 DOCX→PDF 与 PDF→DOCX 混合批处理 3/3。
 
 **未采纳项**：PDF 侧表格检测改用 `PyMuPDF.find_tables()`。实测在 22 页 FAT 样本上

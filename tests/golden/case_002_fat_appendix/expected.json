@@ -13,6 +13,6 @@
   "lost_chars_max": 0,
   "table_shape_gate": null,
   "table_count_src": 22,
-  "table_count_pdf": 59,
-  "notes": "FAT 附录 22 页 A4，22 张表（最大 22×3 逻辑 / 19×14 网格）；PDF 侧 pdfplumber 把跨页大表切成 59 张，个数不等故形状门禁为 null"
+  "table_count_pdf": 48,
+  "notes": "FAT 附录 22 页 A4，22 张表（最大 22×3 逻辑 / 19×14 网格）；PDF 侧 PyMuPDF find_tables 把跨页大表切成 48 张，个数不等故形状门禁为 null"
 }

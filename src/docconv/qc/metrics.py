@@ -24,6 +24,12 @@ from . import text as qtext
 
 log = logging.getLogger(__name__)
 
+# PyMuPDF 的 find_tables 首次调用会往 stdout 打一行推荐 layout 包的提示，
+# 会把批量进度表冲乱；库自带关闭开关（1.27+）。老版本没有这个函数就跳过。
+_no_hint = getattr(fitz, "no_recommend_layout", None)
+if callable(_no_hint):
+    _no_hint()
+
 # 大表判据：行数 ≥ 5。22 页 FAT 附录的源表普遍 8~30 行，碎片多为 1~2 行（§7.2 第 2 条）
 BIG_TABLE_ROWS = 5
 
@@ -56,42 +62,43 @@ def docx_facts(path: Path, *, drop_toc: bool = False) -> DocxFacts:
     )
 
 
-def pdf_facts(path: Path, *, with_text: bool = True) -> tuple[str, list[tuple[int, int]]]:
-    """pdfplumber 一次打开拿齐 PDF 侧事实：全文 + 表格形状。
+def _pdf_read(
+    path: Path, *, with_text: bool = True
+) -> tuple[str, list[tuple[int, int]], int, int]:
+    """**一次打开**拿齐 PDF 侧事实：文本、表格形状、页数、图片数。
 
-    无框表检测不到（pdfplumber 依赖线条）——这是 §7.2 写明的已知误差源，
-    调用方据此判定 `table_detect_unreliable`，不要把低值当内容错误。
+    - 文本：`page.get_text("text")`（PDF→DOCX 源侧的比对文本）
+    - 表格：`page.find_tables()`（与旧实现一样依赖线条检测，**无框表同样检测不到**——
+      这是 §7.2 的已知误差源，调用方据此判定 `table_detect_unreliable`）
+    - 页数 / 图片数：`page_count` 与 `get_images(full=False)`
 
-    `with_text=False` 只抽表格：`extract_text()` 在 22 页 FAT 样本上实测 1.7 s，
-    而 DOCX→PDF 那条线的文本由 fitz 取（要 bbox 才能剥页眉页脚），这份全文本来就要丢掉。
-    指标口径不变，只是不再算一份没人要的字符串。
-    """
-    import pdfplumber
+    `with_text=False` 只抽表格：DOCX→PDF 那条线的文本由 `qc.text.pdf_text` 用 fitz 取
+    （要 bbox 才能剥页眉页脚），这份全文本来就要丢掉。
 
-    parts: list[str] = []
-    shapes: list[tuple[int, int]] = []
-    with pdfplumber.open(str(path)) as pdf:
-        for page in pdf.pages:
-            if with_text:
-                parts.append(page.extract_text() or "")
-            for table in page.extract_tables() or []:
-                if table and table[0]:
-                    shapes.append((len(table), len(table[0])))
-    return "\n".join(parts), shapes
-
-
-def _pdf_pages_and_images(path: Path) -> tuple[int, int]:
-    """一次打开同时拿页数与图片数。
-
-    原先分成两次打开，各自 1–3 ms 看起来无所谓，但合并之后每次质检都少解析一遍
-    PDF 结构，且以后要加指标也不必再开第三次。
+    **2026-12-17 起改用 PyMuPDF**，不再依赖 pdfplumber。门禁看的是大表面积（行数 ≥5），
+    实测两种检测器在同一份 22 页样本上大表数完全一致（21/21），判据不受影响；
+    变化的只是诊断列（总表数 59 → 48，属碎片识别差异）。
     """
     doc = fitz.open(str(path))
     try:
-        images = sum(len(page.get_images(full=False)) for page in doc)
-        return doc.page_count, images
+        parts: list[str] = []
+        shapes: list[tuple[int, int]] = []
+        images = 0
+        for page in doc:
+            if with_text:
+                parts.append(page.get_text("text"))
+            for table in page.find_tables().tables:
+                shapes.append((table.row_count, table.col_count))
+            images += len(page.get_images(full=False))
+        return "\n".join(parts), shapes, doc.page_count, images
     finally:
         doc.close()
+
+
+def pdf_facts(path: Path, *, with_text: bool = True) -> tuple[str, list[tuple[int, int]]]:
+    """PDF 侧事实（文本 + 表格形状）。页数/图片数由 `_pdf_read` 一并取，见上。"""
+    text, shapes, _pages, _images = _pdf_read(path, with_text=with_text)
+    return text, shapes
 
 
 # ---------------------------------------------------------------- 指标
@@ -119,8 +126,8 @@ def docx2pdf_metrics(
     拿不到就只报 PDF 页数，不编造 `pages_match`。
 
     `table_shape_ratio` **仅在表格个数相等时给出**（§7.1 原文就限定「表格个数相同的前提下」）。
-    个数不等时置 `None`：pdfplumber 会把跨页大表、带框段落切成多张碎片（22 页样本实测
-    源 22 张 → PDF 侧 59 张），此时按位置比形状必然是 0，报 0 等于用检测缺陷冒充内容错误。
+    个数不等时置 `None`：表格检测器（PyMuPDF find_tables）会把跨页大表、带框段落切成多张碎片
+    （22 页样本实测源 22 张 → PDF 侧 48 张），按位置比形状必然是 0，报 0 等于用检测缺陷冒充内容错误。
     """
     docx = docx_facts(src, drop_toc=True)
     pdf_text = qtext.pdf_text(dst, drop_toc=True)
@@ -159,7 +166,7 @@ def pdf2docx_metrics(src: Path, dst: Path) -> dict[str, float | int | bool]:
     `text_ratio` 是序列相似度，**只作参考**：重建会重排单元格内文字，
     实测同一文档字符零丢失但序列相似度只有 0.76。合格看 `lost_chars`。
     """
-    pdf_raw, shapes_pdf = pdf_facts(src)
+    pdf_raw, shapes_pdf, pages_src, images_src = _pdf_read(src)  # 一次打开拿齐
     docx = docx_facts(dst)
 
     src_norm = qtext.normalize(pdf_raw)
@@ -173,8 +180,6 @@ def pdf2docx_metrics(src: Path, dst: Path) -> dict[str, float | int | bool]:
     big_src = sum(1 for r, _ in shapes_pdf if r >= BIG_TABLE_ROWS)
     big_dst = sum(1 for r, _ in tables_dst if r >= BIG_TABLE_ROWS)
     big_ratio = min(big_src, big_dst) / max(big_src, big_dst) if max(big_src, big_dst) else 1.0
-    pages_src, images_src = _pdf_pages_and_images(src)  # 一次打开拿两个数
-
     return {
         "text_ratio": round(qtext.seq_ratio(src_norm, dst_norm), 4),
         "lost_chars": qtext.lost_chars(src_norm, dst_norm),

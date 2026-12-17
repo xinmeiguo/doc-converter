@@ -123,7 +123,7 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
 
     print("docconv doctor —— 环境探针\n")
     print(f"Python      {sys.version.split()[0]}  ({sys.executable})")
-    deps = {d: _dep_version(d) for d in ("pywin32", "pdf2docx", "PyMuPDF", "pdfplumber", "python-docx")}
+    deps = {d: _dep_version(d) for d in ("pywin32", "pdf2docx", "PyMuPDF", "python-docx")}
     print("依赖        " + " / ".join(f"{k} {v}" for k, v in deps.items()))
     print(f"WPS ProgID  KWps.Application {'已注册' if _wps_registered() else '未注册（无降级引擎）'}")
 

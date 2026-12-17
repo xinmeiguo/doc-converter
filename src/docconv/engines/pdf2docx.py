@@ -117,7 +117,7 @@ def convert(
 ) -> JobResult:
     """单文件 PDF→DOCX。返回 JobResult，不抛业务异常（库异常都收敛成 failed）。
 
-    verify=False 跳过产物核对——它要用 pdfplumber 逐页抽表，几十页的 PDF 上要几秒，
+    verify=False 跳过产物核对——它要逐页抽表（PyMuPDF find_tables），几十页的 PDF 上要花时间，
     批量时这是纯开销；`--no-qc` 就落到这个开关上。
     """
     t0 = time.perf_counter()

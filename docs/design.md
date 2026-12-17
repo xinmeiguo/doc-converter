@@ -18,7 +18,7 @@
 | WPS | 已安装，v12.1.0.28043。注册了**独立 ProgID `KWps.Application`**（CLSID `{000209FF-0000-4b30-A977-D214852036FF}`，注册在 HKCU）；同时把 `CLSID\{000209FF-0000-0000-C000-...}` 在 HKCU/HKCR 的 `LocalServer32` 覆盖为 `wps.exe /Automation` | 可作**明确指定**的降级引擎。与 Word 导出存在排版差异（同文档实测文本相似度 **0.9846**，体积小 38%） |
 | LibreOffice | **未安装** | 不进入探测链；相关 ADR 仍写清「为什么不选」（ADR-003） |
 | Python | 3.13.12 / 3.14.3 双版本（`.workbuddy/binaries/python/versions`） | 锁定 **3.13**，见 §8 |
-| 已装库 | PyMuPDF 1.27.2、pdfplumber 0.11.9、python-docx 1.2.0、pypdf、pdf2image、lxml | 质检链路无需新增依赖 |
+| 已装库 | PyMuPDF 1.27.2、pdfplumber 0.11.9、python-docx 1.2.0、pypdf、pdf2image、lxml | 质检链路无需新增依赖（2026-12-17 起质检只用 PyMuPDF，pdfplumber 已移出依赖） |
 | poppler | `pdftotext` / `pdftoppm` / `pdfinfo` 可用（scoop） | 备用命令行兜底 |
 | 未装 | `pywin32`、`pdf2docx`、`docling` | 需在 venv 内安装 |
 
@@ -694,7 +694,7 @@ cv.close()
 relax_row_heights(dst)          # EXACTLY → AT_LEAST
 normalize_section_margins(dst)  # header/footer distance → 0
 
-# 4) 产物核对（pdfplumber 抽表 + python-docx 读表，比个数与形状）
+# 4) 产物核对（PyMuPDF 抽表 + python-docx 读表，比个数与形状）
 ```
 
 - `multi_processing=True` 在小文件上反而更慢且偶发崩溃，**默认 False**。
@@ -912,7 +912,7 @@ CLI 参数覆盖 config，config 覆盖内置默认。**三层顺序固定，不
 | `pages_pdf` | PyMuPDF `doc.page_count` |
 | `pages_match` | 严格相等，布尔 |
 | `text_ratio` | 源：python-docx 取所有段落 + 表格单元格文本 → 规范化；目标：PyMuPDF 逐页 `get_text("text")` → **剥离页眉页脚**（见下）→ 规范化；`difflib.SequenceMatcher(None, a, b).ratio()` |
-| `table_count_src/pdf` | 源用 python-docx；目标用 pdfplumber `extract_tables()` |
+| `table_count_src/pdf` | 源用 python-docx；目标用 PyMuPDF `page.find_tables()` |
 | `table_shape_ratio` | 表格个数相同的前提下，逐表比较 `(rows, cols)` 完全一致的占比 |
 
 **页眉页脚剥离**（否则每页重复的文字会把 ratio 拉低，误判失败）：
@@ -922,15 +922,15 @@ CLI 参数覆盖 config，config 覆盖内置默认。**三层顺序固定，不
 
 | 指标 | 计算 |
 |---|---|
-| `text_ratio` | pdfplumber `extract_text()` vs python-docx 全文，同 §7.1 规范化 + SequenceMatcher |
-| `table_count_src` | pdfplumber `find_tables()` 的数量 |
+| `text_ratio` | PyMuPDF `page.get_text("text")` vs python-docx 全文，同 §7.1 规范化 + SequenceMatcher |
+| `table_count_src` | PyMuPDF `page.find_tables()` 的数量 |
 | `table_count_ratio` | `min(src,dst)/max(src,dst)` |
 | `table_shape_ratio` | 按出现顺序对齐后，`(rows, cols)` 一致的表占比 |
 | `big_table_ratio` | 大表（行数 ≥5）数量比 `min(big_src,big_dst)/max(...)`，**这就是表结构门禁** |
 | `images_src/dst` | PDF 图片数 vs DOCX 内联图片数，仅记录，不计入合格判定 |
 
 **已知误差源，必须写进报告的 `warnings`**：
-- pdfplumber 依赖线条检测，**无框表检测不到** → `table_count_src` 可能偏低，指标失真。此类情况报告标注 `table_detect_unreliable`。
+- 表格检测依赖线条（PyMuPDF `find_tables`，2026-12-17 前用 pdfplumber），**无框表检测不到** → `table_count_src` 可能偏低，指标失真。此类情况报告标注 `table_detect_unreliable`。
 - 合并单元格在两边的表达方式不同（pdf 侧是网格空缺，docx 侧是 `gridSpan`/`vMerge`），比较 `(rows, cols)` 时以 docx 的实际网格为准。
 
 **2026-12-09 实测校准，三条口径必须照此实现**：
@@ -1024,14 +1024,13 @@ PDF 侧剔掉会凭空制造 2 字符丢失（实测）。
 pywin32==312
 pdf2docx==0.5.13
 PyMuPDF==1.27.2.3
-pdfplumber==0.11.9
 python-docx==1.2.0
 PySide6-Essentials==6.12.1   # M5 GUI：只装 Essentials，完整 PySide6 多带 250 MB 用不到的模块
 # 可选：docling（另建 extra，不装进默认环境）
 ```
 
-`requirements-dev.txt`：`pytest==9.2.0`（仅回归测试用，不进交付目录）。截图探针额外用到 `Pillow`
-（`PIL.ImageGrab`），它由 `pdf2docx` 的依赖链带入，不单独钉版本。
+`requirements-dev.txt`：`pytest==9.2.0`、`ruff==0.17.7`、`Pillow==13.0.0`（截图探针/图标脚本用，不进交付目录）。
+质检链路已只用 PyMuPDF（`find_tables` / `get_text`），**不再依赖 pdfplumber**（2026-12-17）。
 
 （2026-12-09 实测安装版本：pywin32 312、pdf2docx 0.5.13、opencv-python-headless 5.1.0.95、numpy 2.5.5、Python 3.13.14）
 （2026-12-10 M5 追加：PySide6_Essentials 6.12.1、shiboken6 6.12.1）

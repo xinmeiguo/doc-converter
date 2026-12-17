@@ -43,9 +43,10 @@ def test_pdf_facts_without_text_keeps_shapes() -> None:
 def test_pdf2docx_metrics_does_not_open_source_extra_times(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """源 PDF 只该开两次：pdfplumber 一次（文本+表格）、fitz 一次（页数+图片数）。
+    """源 PDF 只该开一次：PyMuPDF 一次拿齐文本、表格、页数、图片数。
 
-    改动前是三次（页数、图片数各开一次 fitz）；这条用例防止以后加指标时又各开一次。
+    历史：曾是三次（pdfplumber 文本+表格、fitz 页数、fitz 图片数），2026-12-16 合并为两次，
+    2026-12-17 改用 PyMuPDF 后合并为一次。这条用例防止以后加指标时又各开一次。
     """
     src = require_sample(SAMPLES / "sample_basic.pdf")
     dst = require_sample(SAMPLES / "sample_back.docx")
@@ -95,3 +96,24 @@ def test_scanned_pdf_facts_are_empty_but_readable() -> None:
     assert text.strip() == ""
     assert shapes == []
     assert Path(pdf).is_file()
+
+
+def test_qc_does_not_need_pdfplumber(monkeypatch: pytest.MonkeyPatch) -> None:
+    """质检链路不得再 import pdfplumber（2026-12-17 依赖瘦身后）。
+
+    `sys.modules["pdfplumber"] = None` 会让任何 import 直接抛 ImportError；
+    这条用例保证「依赖清单里删了」不是因为代码其实还用着。
+    """
+    import sys
+
+    monkeypatch.setitem(sys.modules, "pdfplumber", None)
+    monkeypatch.setitem(sys.modules, "pdfminer", None)
+
+    src = require_sample(SAMPLES / "sample_basic.docx")
+    pdf = require_sample(SAMPLES / "sample_basic.pdf")
+    m = qm.docx2pdf_metrics(src, pdf)
+    assert m["table_count_pdf"] >= 1
+
+    back = require_sample(SAMPLES / "sample_back.docx")
+    m2 = qm.pdf2docx_metrics(pdf, back)
+    assert m2["tables_src"] >= 1

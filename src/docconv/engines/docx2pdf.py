@@ -199,7 +199,7 @@ def convert(
         result.duration_s = time.perf_counter() - t0
         return result
 
-    # 6) §7.1 完整指标：文本相似度 + 表格形状。`--no-qc` 可跳过（pdfplumber 抽表有开销）
+    # 6) §7.1 完整指标：文本相似度 + 表格形状。`--no-qc` 可跳过（抽表有开销）
     #    阈值判定（转成警告码）在 pipeline 里统一做：引擎不该知道 config 长什么样。
     if qc:
         try:

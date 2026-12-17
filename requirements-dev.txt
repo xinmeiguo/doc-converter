@@ -1,3 +1,5 @@
 # 仅测试/检查环境需要（运行期依赖见 requirements.txt，元数据真源是 pyproject.toml）
 pytest==9.2.0
 ruff==0.17.7
+# tools 的截图/图标探针用（此前由 pdfplumber 间接带入，已不再是运行期依赖）
+Pillow==13.0.0

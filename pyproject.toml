@@ -17,13 +17,12 @@ dependencies = [
     "pywin32==312",
     "pdf2docx==0.5.13",
     "PyMuPDF==1.27.2.3",
-    "pdfplumber==0.11.9",
     "python-docx==1.2.0",
     "PySide6-Essentials==6.12.1",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest==9.2.0", "ruff==0.17.7"]
+dev = ["pytest==9.2.0", "ruff==0.17.7", "Pillow==13.0.0"]  # Pillow：tools 探针/图标脚本用
 # 可选重建引擎：约 2GB（含 torch），不进默认环境
 docling = ["docling"]
 
